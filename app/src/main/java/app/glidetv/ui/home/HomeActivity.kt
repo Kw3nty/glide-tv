@@ -387,6 +387,7 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        GlideApp.graph(this).debloatUpdates.check()
         foreground = true
         if (stamp == config.stamp) glide?.start()
         armSaver()

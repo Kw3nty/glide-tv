@@ -20,7 +20,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlin.math.roundToInt
 
 /** Запросы выполняются только в Dispatchers.IO. Адреса и пределы размера задаёт приложение. */
-private fun fetch(url: String, limit: Int): ByteArray {
+internal fun fetch(url: String, limit: Int): ByteArray {
     val connection = URL(url).openConnection() as HttpsURLConnection
     return try {
         connection.connectTimeout = 5000

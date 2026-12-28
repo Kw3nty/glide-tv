@@ -181,7 +181,14 @@
     <string name="downloading">Downloading the update…</string>
     <string name="update_failed">Update failed: %1$s</string>
     <string name="about_title">Glide TV %1$s</string>
-    <string name="about_text">Database of unneeded apps: %1$d TV models (CleanYourTV, revision %2$s).</string>
+    <string name="db_title">CleanYourTV database</string>
+    <string name="db_info">TV profiles: %1$d · Packages: %2$d · Revision: %3$s</string>
+    <string name="db_check">Update database</string>
+    <string name="db_daily">Auto: daily</string>
+    <string name="db_off">Auto: off</string>
+    <string name="db_current">The database is up to date.</string>
+    <string name="db_updated">Database updated. Open Applications to see the recommendations.</string>
+    <string name="db_failed">Update failed. Using the saved database.</string>
     <string name="licenses">Open-source components: CleanYourTV lists (MIT), libadb-android (Apache-2.0), Bouncy Castle (MIT), ZXing (Apache-2.0), HiddenApiBypass (Apache-2.0), Kotlin coroutines (Apache-2.0).</string>
 
     <!-- Дизайн v0.2 -->

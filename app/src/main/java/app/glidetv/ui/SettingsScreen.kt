@@ -7,6 +7,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import app.glidetv.BuildConfig
 import app.glidetv.R
+import app.glidetv.debloat.DebloatUpdates.Status
 import app.glidetv.engine.AnimScale
 import app.glidetv.engine.PackageName
 import app.glidetv.engine.ShellCmd
@@ -27,13 +28,16 @@ import app.glidetv.ui.widgets.onFocusColors
 import app.glidetv.ui.widgets.text
 import app.glidetv.ui.widgets.vertical
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class SettingsScreen(activity: MainActivity) : Screen(activity) {
     private lateinit var firstButton: TextView
     private lateinit var status: StatusView
-    private lateinit var aboutText: TextView
+    private lateinit var databaseInfo: TextView
+    private lateinit var autoButton: TextView
+    private lateinit var databaseStatus: StatusView
 
     override fun createView(): View = TvScrollView(ctx).apply {
         addView(ctx.vertical {
@@ -67,8 +71,24 @@ class SettingsScreen(activity: MainActivity) : Screen(activity) {
             status = StatusView(ctx).also { addSpaced(it, 24) }
 
             addSpaced(ctx.card {
+                addSpaced(ctx.text(string(R.string.db_title), Type.SECTION, bold = true), 8)
+                databaseInfo = ctx.text("", Type.SECONDARY, Palette.TEXT_DIM).also { addSpaced(it, 12) }
+                addView(ctx.horizontal {
+                    autoButton = ctx.actionButton(automaticLabel()) {
+                        val updates = graph.debloatUpdates
+                        updates.automatic = !updates.automatic
+                        autoButton.text = automaticLabel()
+                        if (updates.automatic) updates.check()
+                    }
+                    addButtons(ctx.actionButton(string(R.string.db_check), iconRes = R.drawable.ic_download) {
+                        graph.debloatUpdates.check(manual = true)
+                    }, autoButton)
+                })
+                databaseStatus = StatusView(ctx).also { addView(it, lp().apply { topMargin = dp(12) }) }
+            }, 16)
+
+            addSpaced(ctx.card {
                 addSpaced(ctx.text(string(R.string.about_title, BuildConfig.VERSION_NAME), Type.BODY, bold = true), 8)
-                aboutText = ctx.text("", Type.CAPTION, Palette.TEXT_DIM).also { addSpaced(it, 8) }
                 addView(ctx.text(string(R.string.licenses), Type.CAPTION, Palette.TEXT_DIM))
             }, 0)
         })
@@ -88,10 +108,21 @@ class SettingsScreen(activity: MainActivity) : Screen(activity) {
 
     override fun defaultFocus(): View = firstButton
 
+    private fun automaticLabel() = string(if (graph.debloatUpdates.automatic) R.string.db_daily else R.string.db_off)
+
     override fun onShow() {
         scope.launch {
-            val db = withContext(Dispatchers.Default) { graph.debloatDb }
-            aboutText.text = string(R.string.about_text, db.profiles.size, db.revision)
+            graph.debloatUpdates.status.collectLatest { result ->
+                when (result) {
+                    Status.IDLE -> databaseStatus.clear()
+                    Status.CHECKING -> databaseStatus.progress(string(R.string.checking))
+                    Status.CURRENT -> databaseStatus.success(string(R.string.db_current))
+                    Status.UPDATED -> databaseStatus.success(string(R.string.db_updated))
+                    Status.FAILED -> databaseStatus.warn(string(R.string.db_failed))
+                }
+                val db = withContext(Dispatchers.IO) { graph.debloatDb }
+                databaseInfo.text = string(R.string.db_info, db.profiles.size, db.stats.size, db.revision)
+            }
         }
     }
 

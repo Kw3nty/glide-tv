@@ -173,7 +173,14 @@
     <string name="downloading">Загрузка обновления…</string>
     <string name="update_failed">Не удалось обновить: %1$s</string>
     <string name="about_title">Glide TV %1$s</string>
-    <string name="about_text">База лишних приложений: %1$d моделей ТВ (CleanYourTV, ревизия %2$s).</string>
+    <string name="db_title">База CleanYourTV</string>
+    <string name="db_info">Профили ТВ: %1$d · Пакеты: %2$d · Ревизия: %3$s</string>
+    <string name="db_check">Обновить базу</string>
+    <string name="db_daily">Авто: раз в сутки</string>
+    <string name="db_off">Авто: выкл.</string>
+    <string name="db_current">База актуальна.</string>
+    <string name="db_updated">База обновлена. Откройте «Приложения», чтобы увидеть рекомендации.</string>
+    <string name="db_failed">Не удалось обновить базу. Используется сохранённая версия.</string>
     <string name="licenses">Компоненты с открытым кодом: списки CleanYourTV (MIT), libadb-android (Apache-2.0), Bouncy Castle (MIT), ZXing (Apache-2.0), HiddenApiBypass (Apache-2.0), Kotlin coroutines (Apache-2.0).</string>
 
     <!-- Дизайн v0.2 -->

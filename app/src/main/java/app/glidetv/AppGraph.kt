@@ -4,7 +4,7 @@ import android.content.Context
 import app.glidetv.clean.JunkScanner
 import app.glidetv.clean.Optimizer
 import app.glidetv.clean.RamCleaner
-import app.glidetv.debloat.DebloatDb
+import app.glidetv.debloat.DebloatUpdates
 import app.glidetv.debloat.DebloatExecutor
 import app.glidetv.debloat.DebloatJournal
 import app.glidetv.debloat.DebloatPlanner
@@ -42,7 +42,8 @@ class AppGraph(context: Context) {
     val junkScanner by lazy { JunkScanner(app) }
     val optimizer by lazy { Optimizer(app, memory, storage, ramCleaner, engines) }
 
-    val debloatDb by lazy { DebloatDb.load(app) }
+    internal val debloatUpdates by lazy { DebloatUpdates(app, appScope) }
+    val debloatDb get() = debloatUpdates.current()
     val debloatJournal by lazy { DebloatJournal(app) }
     val debloatPlanner by lazy { DebloatPlanner(app, platform, { debloatDb }, engines) }
     val debloatExecutor by lazy { DebloatExecutor(app, platform, engines, debloatJournal) }

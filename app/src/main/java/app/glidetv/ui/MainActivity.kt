@@ -233,6 +233,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        graph.debloatUpdates.check()
         // Вернулись из системных настроек (например, после включения отладки) — обновляем экран
         if (paused) {
             paused = false

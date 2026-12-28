@@ -78,7 +78,7 @@ class DebloatScreen(activity: MainActivity) : Screen(activity) {
             plan = p
             candidates = p.candidates.associateBy { it.pkg }
             header.text = p.profile?.let { string(R.string.apps_profile, it.title) }
-                ?: string(R.string.apps_no_profile, graph.debloatDb.profiles.size)
+                ?: string(R.string.apps_no_profile, p.profileCount)
             adapter.rows = p.candidates.map { it.toRow() }
             if (!keepStatus) {
                 if (graph.engines.isPrivileged) status.info(string(R.string.apps_hint)) else status.warn(string(R.string.apps_need_turbo))

@@ -17,7 +17,12 @@ Built for the remote. Glide Home and in-app updates come in a single APK.
 
 </div>
 
-## What's new in 0.5.0
+## What's new in 0.5.1
+
+- **CleanYourTV** now covers 565 TV profiles and 2,298 packages, up from 472 profiles and 2,044 packages. The APK includes [revision eb7624e](https://github.com/Gathin23/cleanyourtv/tree/eb7624ec0eaea2a2d255b114655594d25deb7d63) from December 27, 2026.
+- **Recommendations update independently of the APK.** Glide TV and Glide Home check for database updates when opened, at most once a day. In **Settings → CleanYourTV database**, switch off automatic checks or select **Update database** at any time. Updating the database never disables apps automatically.
+
+### Wallpaper and screen savers since 0.5.0
 
 - **Still wallpapers** and rotating landscapes now come from Wallhaven. No key is required.
 - **Video search** for Glide Home wallpapers and screen savers now lets you choose between Wikimedia Commons (the default) and Pixabay. GIFs have a separate filter.
@@ -30,7 +35,7 @@ Built for the remote. Glide Home and in-app updates come in a single APK.
 ## Install
 
 1. Download **`glide-tv-vX.Y.Z-release.apk`** from the [latest release](https://github.com/Kw3nty/glide-tv/releases/latest). `SHA256SUMS.txt` is included for manual verification.
-2. Open the APK with a file manager on your TV and allow installation when prompted. From a computer, you can use `adb install -r glide-tv-v0.5.0-release.apk`.
+2. Open the APK with a file manager on your TV and allow installation when prompted. From a computer, you can use `adb install -r glide-tv-v0.5.1-release.apk`.
 3. Open **Home screen → Glide Home → Preview**. You can customize the layout while keeping your TV's existing Home button behavior. Preview works without Turbo.
 
 **Updates:** in the official build, go to **Settings → Check for updates → Download and install**. Glide TV compares the APK's signing certificate with the installed app and checks SHA-256 when GitHub provides it. Confirm the update in the Android installer. Your selected layout stays in place. The debug build (`app.glidetv.debug`) installs alongside the official app (`app.glidetv`) and stores its own settings.
@@ -133,7 +138,11 @@ Cinema also has a **Continue watching** row on Android TV 8+ using Watch Next. T
 
 - **Optimize** measures the change in free storage and RAM. The separate **RAM** button in Glide Home leaves the app cache alone.
 - **Cleanup** lists the largest app caches and finds leftover APKs, logs, temporary files, thumbnail caches, and empty folders. Review the list before confirming deletion.
-- **Applications** can disable bundled apps and offers recommendations based on [CleanYourTV](https://github.com/Gathin23/cleanyourtv). A checkmark means the package is disabled. **Restore all** re-enables packages recorded in the app's journal. Core system components, launchers, keyboards, and remote-control services are excluded from the list.
+- **Applications** offers recommendations from [CleanYourTV](https://github.com/Gathin23/cleanyourtv). A checkmark indicates a package selected for disabling or already disabled by Glide TV. Review your selection before applying changes. **Restore all** re-enables packages recorded in the journal. Glide TV has built-in safeguards for core components, launchers, keyboards, and remote-control services.
+
+### CleanYourTV database updates
+
+**Settings → CleanYourTV database** shows the current revision and profile and package counts. Updates work without Turbo. Glide TV requests a small version file from GitHub, downloads newer data over HTTPS, and verifies the size, SHA-256 digest, and contents. Your TV model and list of installed apps stay on the device. If an update fails, Glide TV uses the last verified database or the copy in the APK. Reopen **Applications** to see new recommendations. Updates preserve your selections on the current screen and the journal of disabled apps.
 
 ## Turbo
 
@@ -171,7 +180,7 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 Actions secrets: `GLIDE_KEYSTORE_BASE64`, `GLIDE_KEYSTORE_PASSWORD`, `GLIDE_KEY_ALIAS`, `GLIDE_KEY_PASSWORD`. Keep a backup of the signing key outside the repository. Local `assembleRelease` builds fall back to debug signing if no release key is configured. On Windows, `push_to_github.bat`, `setup_release_keys.bat` (initial setup), and `make_release.bat` cover the release workflow.
 
-To rebuild the recommendation database, run `python3 tools/gen_debloat_db.py /path/to/cleanyourtv` with a local CleanYourTV checkout.
+To refresh the bundled copy, run `python3 tools/gen_debloat_db.py /path/to/cleanyourtv` with a local CleanYourTV Git checkout. This produces `debloat_db.json` and `debloat_manifest.json`. A separate [GitHub Actions workflow](.github/workflows/cleanyourtv.yml) checks upstream daily and publishes changed data to the [cleanyourtv branch](https://github.com/Kw3nty/glide-tv/tree/cleanyourtv). To initialize your own repository, choose **Actions → CleanYourTV database → Run workflow**.
 
 </details>
 

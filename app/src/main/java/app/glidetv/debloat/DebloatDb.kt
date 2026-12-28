@@ -1,8 +1,7 @@
 package app.glidetv.debloat
 
-import android.content.Context
+import app.glidetv.engine.PackageName
 import app.glidetv.system.PlatformInfo
-import app.glidetv.util.Logx
 import org.json.JSONObject
 
 data class ProfilePackage(val pkg: String, val active: Boolean, val note: String)
@@ -22,8 +21,8 @@ data class PackageStat(val active: Int, val commented: Int, val note: String) {
 }
 
 /**
- * Проверенные списки CleanYourTV (MIT): какие пакеты владельцы конкретных моделей
- * ТВ отключали без последствий. Генерируется скриптом tools/gen_debloat_db.py.
+ * Списки владельцев ТВ из CleanYourTV (MIT). База содержит только рекомендации;
+ * защитные правила и подтверждение действий остаются в приложении.
  */
 class DebloatDb(
     val revision: String,
@@ -52,40 +51,45 @@ class DebloatDb(
     }
 
     companion object {
-        fun load(context: Context): DebloatDb = try {
-            val text = context.assets.open("debloat_db.json").bufferedReader().use { it.readText() }
-            parse(text)
-        } catch (t: Throwable) {
-            Logx.e("debloat_db.json не загружен", t)
-            DebloatDb("none", emptyList(), emptyMap())
-        }
-
         fun parse(text: String): DebloatDb {
             val root = JSONObject(text)
             val profilesJson = root.getJSONArray("profiles")
+            require(profilesJson.length() in 1..2500)
+            val counts = HashMap<String, IntArray>()
+            val ids = HashSet<String>()
             val profiles = (0 until profilesJson.length()).map { i ->
                 val o = profilesJson.getJSONObject(i)
                 val keysJson = o.getJSONArray("keys")
                 val pkgsJson = o.getJSONArray("pkgs")
+                require(pkgsJson.length() in 1..1500 && keysJson.length() <= 100)
+                val seen = HashSet<String>()
                 DeviceProfile(
-                    id = o.getString("id"),
-                    title = o.optString("title"),
-                    os = o.optString("os"),
-                    brand = o.optString("brand"),
+                    id = o.getString("id").also { require(it.isNotBlank() && ids.add(it)) },
+                    title = o.getString("title").also { require(it.length in 1..512) },
+                    os = o.getString("os"),
+                    brand = o.getString("brand"),
                     keys = (0 until keysJson.length()).map { keysJson.getString(it) }.toSet(),
                     packages = (0 until pkgsJson.length()).map { j ->
                         val a = pkgsJson.getJSONArray(j)
-                        ProfilePackage(a.getString(0), a.getInt(1) == 1, a.optString(2))
+                        val pkg = a.getString(0)
+                        val state = a.get(1)
+                        require(a.length() == 3 && pkg.length <= 255 && PackageName.isValid(pkg) && seen.add(pkg))
+                        require(state == 0 || state == 1)
+                        counts.getOrPut(pkg) { IntArray(2) }[state as Int]++
+                        ProfilePackage(pkg, state == 1, a.getString(2).also { require(it.length <= 320) })
                     },
                 )
             }
             val statsJson = root.getJSONObject("packages")
+            require(statsJson.length() == counts.size && counts.size <= 20_000)
             val stats = HashMap<String, PackageStat>(statsJson.length())
             statsJson.keys().forEach { k ->
                 val o = statsJson.getJSONObject(k)
-                stats[k] = PackageStat(o.optInt("a"), o.optInt("c"), o.optString("n"))
+                val totals = counts.getValue(k)
+                require(o.get("a") == totals[1] && o.get("c") == totals[0])
+                stats[k] = PackageStat(totals[1], totals[0], o.getString("n").also { require(it.length <= 320) })
             }
-            return DebloatDb(root.optString("revision"), profiles, stats)
+            return DebloatDb(root.getString("revision"), profiles, stats)
         }
     }
 }

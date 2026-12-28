@@ -35,6 +35,7 @@ data class DebloatPlan(
     val profile: DeviceProfile?,
     val candidates: List<Candidate>,
     val blocked: Map<String, BlockReason>,
+    val profileCount: Int,
 )
 
 /**
@@ -99,7 +100,7 @@ class DebloatPlanner(
                 .thenByDescending { it.disabledByOthers }
                 .thenBy { it.label.lowercase() },
         )
-        DebloatPlan(profile, candidates, blocked)
+        DebloatPlan(profile, candidates, blocked, db.profiles.size)
     }
 
     /** Защиты, которые зависят от конкретной прошивки (аналог проверок CleanYourTV disable.sh). */

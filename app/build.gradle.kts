@@ -22,8 +22,8 @@ android {
         // Android TV 5.0 / Fire OS 5 — самые старые поддерживаемые приставки
         minSdk = 21
         targetSdk = 35
-        versionCode = 10
-        versionName = "0.5.0"
+        versionCode = 11
+        versionName = "0.5.1"
 
         // Репозиторий GitHub, откуда приходят обновления (owner/name)
         buildConfigField("String", "UPDATE_REPO", "\"${project.findProperty("glide.updateRepo") ?: "Kw3nty/glide-tv"}\"")
