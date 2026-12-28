@@ -90,12 +90,14 @@ def main(repo: Path, out: Path, feed: bool = False) -> None:
             continue
         keys = tokens(meta.get("tv", "")) | tokens(header)
         brand = meta.get("brand") or folder.name.split("-")[0]
-        if (len(pkgs) > 1500 or len(keys) > 100 or any(len(pkg) > 255 for pkg in seen)
-                or not 1 <= len(meta.get('tv', folder.name)) <= 512):
-            raise ValueError('Unexpected profile size; review before publishing')
+        if len(pkgs) > 1500 or len(keys) > 100 or any(len(pkg) > 255 for pkg in seen):
+            raise ValueError(f'Unexpected profile size in {folder.name}; review before publishing')
+        # Some titles contain hundreds of characters of regional aliases. Match on
+        # the complete text above, but keep the TV heading short enough to display.
+        title = ' '.join(meta.get('tv', '').split()) or folder.name
         profiles.append({
             "id": folder.name,
-            "title": meta.get("tv", folder.name),
+            "title": title if len(title) <= 160 else title[:159].rstrip() + '…',
             "os": meta.get("os", ""),
             "brand": brand.lower(),
             "keys": sorted(keys),
