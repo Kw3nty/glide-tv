@@ -19,6 +19,9 @@
     <uses-permission android:name="android.permission.GET_PACKAGE_SIZE" />
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" tools:ignore="QueryAllPackagesPermission" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <!-- Только для выбора своего видео или GIF на ТВ без системного выбора файлов. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29"
         tools:ignore="ScopedStorage" />
 
@@ -66,6 +69,9 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".ui.home.ThemesActivity" android:exported="false"
+            android:screenOrientation="landscape" tools:ignore="DiscouragedApi,LockedOrientationActivity" />
+
         <!-- Главный экран Glide TV. Отдельная задача: кнопка Home не поднимает наверх окно настроек Glide TV -->
         <activity
             android:name=".ui.home.HomeActivity"
@@ -91,6 +97,17 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
+
+        <service
+            android:name=".ui.home.GlideDreamService"
+            android:label="@string/glide_home"
+            android:exported="true"
+            android:permission="android.permission.BIND_DREAM_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.dreams.DreamService" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </service>
 
         <receiver
             android:name=".engine.adb.BootReceiver"

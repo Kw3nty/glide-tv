@@ -13,7 +13,7 @@
     <!-- Navigation -->
     <string name="nav_dashboard">Home</string>
     <string name="nav_clean">Cleanup</string>
-    <string name="nav_apps">Unneeded apps</string>
+    <string name="nav_apps">Applications</string>
     <string name="nav_turbo">Turbo</string>
     <string name="nav_settings">Settings</string>
 
@@ -35,7 +35,7 @@
     <string name="optimize">Optimize</string>
     <string name="toggle_free_ram_on">Free up RAM: on</string>
     <string name="toggle_free_ram_off">Free up RAM: off</string>
-    <string name="optimize_honest_note">Glide TV shows only real measured results. Android manages memory by itself, so freeing RAM is most useful right before launching a heavy app or game.</string>
+    <string name="optimize_honest_note">Freeing RAM helps most just before starting a game or a demanding app.</string>
     <string name="step_caches">Clearing app caches…</string>
     <string name="step_ram">Freeing memory…</string>
     <string name="report_title">Done</string>
@@ -266,10 +266,10 @@
     <string name="home_preset_zen">Zen</string>
     <string name="home_preset_metro">Tiles</string>
     <string name="home_preset_rows">Rows</string>
-    <string name="home_preset_cinema_hint">The focused app named in large type over a glow in its colour, and one ribbon of apps at the bottom. After the CleanYourTV top shelf.</string>
-    <string name="home_preset_zen_hint">Only a clock and a list of app names in large type: no icons, no banners. After the Zen list fork.</string>
-    <string name="home_preset_metro_hint">Flat tiles in each app’s own colour with the name inside. After the Retro Metro theme.</string>
-    <string name="home_preset_rows_hint">Rows with headings that scroll sideways: favourites, apps, games. After the 2014 Leanback Launcher.</string>
+    <string name="home_preset_cinema_hint">A large title and a single row of apps with a soft glow.</string>
+    <string name="home_preset_zen_hint">A clock and a list of apps in large type.</string>
+    <string name="home_preset_metro_hint">Colourful tiles with app names inside.</string>
+    <string name="home_preset_rows_hint">Separate rows for favourites, apps and games.</string>
     <string name="home_bg_graphite">Graphite</string>
     <string name="home_row_favorites">Favourites</string>
     <string name="home_row_apps">Apps</string>

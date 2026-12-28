@@ -20,25 +20,20 @@ import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 
-/**
- * Дизайн-токены Glide TV: тёмно-синий + циан (как на баннере).
- * Контраст проверен: TEXT ≥ 11:1, TEXT_DIM ≥ 6.8:1, статусные цвета ≥ 4.6:1 на любой поверхности.
- * Фокус — белая заливка с тёмным текстом (17.9:1): на ТВ фокус — главный способ навигации.
- */
+/** На тёмных поверхностях фокус обозначается белым, выбор — мятным. */
 object Palette {
-    val BG = Color.parseColor("#0A1630")
-    val BG_DEEP = Color.parseColor("#071027")
-    val CARD = Color.parseColor("#12244A")
-    val CARD_FOCUS = Color.parseColor("#1B3366")
-    /** Границы и разделители, которые несут смысл (≥ 3:1 к фону). */
-    val OUTLINE = Color.parseColor("#4A6699")
-    val ACCENT = Color.parseColor("#3EE6FF")
-    val ON_ACCENT = Color.parseColor("#04132B")
-    val ACCENT_2 = Color.parseColor("#8B9BFF")
-    val TEXT = Color.parseColor("#F5F8FF")
-    val TEXT_DIM = Color.parseColor("#AFC1E3")
+    val BG = Color.parseColor("#101925")
+    val BG_DEEP = Color.parseColor("#090F19")
+    val CARD = Color.parseColor("#1A2736")
+    val CARD_FOCUS = Color.parseColor("#304156")
+    val OUTLINE = Color.parseColor("#647D92")
+    val ACCENT = Color.parseColor("#72EAD2")
+    val ON_ACCENT = Color.parseColor("#052426")
+    val ACCENT_2 = Color.parseColor("#A3B4FF")
+    val TEXT = Color.parseColor("#F6FAFF")
+    val TEXT_DIM = Color.parseColor("#B0C2D2")
     val FOCUS = Color.WHITE
-    val ON_FOCUS = Color.parseColor("#0A1630")
+    val ON_FOCUS = Color.parseColor("#101925")
     val OK = Color.parseColor("#4ADE80")
     val WARN = Color.parseColor("#FBBF24")
     val ERR = Color.parseColor("#FB7185")
@@ -175,29 +170,29 @@ private class ActionButton(context: Context) : TextView(context) {
 }
 
 /**
- * Кнопка для пульта: минимум 56dp по высоте, иконка + подпись, белая заливка в фокусе.
+ * Кнопка для пульта: минимум 48dp по высоте, иконка + подпись, белая заливка в фокусе.
  * Во время операции кнопку выключаем через [TextView.setEnabled] — фокус остаётся, нажатие игнорируется
  * (см. [ActionButton]).
  */
 fun Context.actionButton(label: CharSequence, primary: Boolean = false, iconRes: Int? = null,
                          onClick: () -> Unit): TextView =
     ActionButton(this).apply {
-        style(label, Type.BODY, Palette.TEXT, bold = true)
+        style(label, 17f, Palette.TEXT, bold = true)
         isFocusable = true
         isClickable = true
         gravity = Gravity.CENTER
-        minHeight = dp(56)
+        minHeight = dp(48)
         maxLines = 1
         ellipsize = TextUtils.TruncateAt.END
-        setPadding(dp(if (iconRes != null) 20 else 26), dp(12), dp(26), dp(12))
+        setPadding(dp(if (iconRes != null) 16 else 20), dp(9), dp(20), dp(9))
         val colors = onFocusColors(if (primary) Palette.ON_ACCENT else Palette.TEXT)
         // Вторичная кнопка светлее карточки, чтобы не сливаться с ней
-        background = focusBackground(context, if (primary) Palette.ACCENT else Palette.CARD_FOCUS)
+        background = focusBackground(context, if (primary) Palette.ACCENT else Palette.CARD_FOCUS, radiusDp = 24)
         setTextColor(colors)
         if (iconRes != null) {
             val d = icon(iconRes, colors).apply { setBounds(0, 0, dp(24), dp(24)) }
             setCompoundDrawables(d, null, null, null)
-            compoundDrawablePadding = dp(12)
+            compoundDrawablePadding = dp(9)
         }
         setOnClickListener { onClick() }
         scaleOnFocus()
@@ -233,7 +228,7 @@ fun Context.card(focusable: Boolean = false, paddingDp: Int = 24, block: LinearL
             isClickable = true
             scaleOnFocus(1.03f)
         } else {
-            background = rounded(Palette.CARD, dp(20).toFloat())
+            background = rounded(Palette.CARD, dp(20).toFloat(), 0x1fffffff, 1)
         }
         block()
     }

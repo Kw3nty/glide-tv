@@ -32,6 +32,19 @@ class Optimizer(
     private val ramCleaner: RamCleaner,
     private val engines: EngineManager,
 ) {
+    /** Действие из дока не должно заодно очищать кеши приложений. */
+    suspend fun freeRam(): StepStatus {
+        val engine = engines.current()
+        val result = when {
+            engine != null && Build.VERSION.SDK_INT >= 34 ->
+                if (engine.run(ShellCmd.KillAll).ok) StepStatus.DONE else StepStatus.FAILED
+            ramCleaner.isSupported -> { ramCleaner.killBackground(); StepStatus.DONE }
+            else -> StepStatus.SKIPPED_NEEDS_TURBO
+        }
+        if (result == StepStatus.DONE) delay(1_500)
+        return result
+    }
+
     suspend fun run(killBackground: Boolean, onStep: (OptimizeStep) -> Unit = {}): OptimizeReport {
         val ramBefore = memory.snapshot().availBytes
         val freeBefore = storage.internal().freeBytes
@@ -47,14 +60,7 @@ class Optimizer(
 
         if (killBackground) {
             onStep(OptimizeStep.RAM)
-            steps += StepResult(OptimizeStep.RAM, when {
-                engine != null && Build.VERSION.SDK_INT >= 34 ->
-                    if (engine.run(ShellCmd.KillAll).ok) StepStatus.DONE else StepStatus.FAILED
-                ramCleaner.isSupported -> { ramCleaner.killBackground(); StepStatus.DONE }
-                else -> StepStatus.SKIPPED_NEEDS_TURBO
-            })
-            // ядру нужно мгновение, чтобы вернуть освобождённые страницы
-            delay(1_500)
+            steps += StepResult(OptimizeStep.RAM, freeRam())
         }
 
         val report = OptimizeReport(

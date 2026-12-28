@@ -11,11 +11,11 @@ import android.view.View
  * Кольцевой индикатор (RAM / память). Рисуется вручную — без зависимостей.
  * Цвет дублируется числом в центре и подписью [caption], поэтому смысл не держится только на цвете.
  */
-class RingGauge(context: Context, private val sizeDp: Int = 120) : View(context) {
+class RingGauge(context: Context, private val sizeDp: Int = 120, val color: Int = Palette.ACCENT) : View(context) {
     private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.ROUND
-        color = Palette.CARD_FOCUS
+        color = 0x22ffffff
     }
     private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -42,7 +42,7 @@ class RingGauge(context: Context, private val sizeDp: Int = 120) : View(context)
             arc.color = when {
                 field >= 90 -> Palette.ERR
                 field >= 75 -> Palette.WARN
-                else -> Palette.ACCENT
+                else -> color
             }
             contentDescription = "$field% $caption"
             invalidate()
@@ -55,20 +55,20 @@ class RingGauge(context: Context, private val sizeDp: Int = 120) : View(context)
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         val side = minOf(w, h).toFloat()
-        gradient = SweepGradient(side / 2, side / 2, intArrayOf(Palette.ACCENT, Palette.ACCENT_2, Palette.ACCENT), null)
+        gradient = SweepGradient(side / 2, side / 2, intArrayOf(color, color, 0xff62adff.toInt(), color), null)
     }
 
     override fun onDraw(canvas: Canvas) {
         val side = minOf(width, height).toFloat()
-        val stroke = side * 0.1f
+        val stroke = side * 0.077f
         track.strokeWidth = stroke
         arc.strokeWidth = stroke
         val pad = stroke / 2 + 2
         rect.set(pad, pad, side - pad, side - pad)
-        canvas.drawArc(rect, 135f, 270f, false, track)
+        canvas.drawArc(rect, 115f, 310f, false, track)
         // Норма — фирменный градиент; предупреждение/ошибка — сплошной статусный цвет
         arc.shader = if (percent < 75) gradient else null
-        if (percent > 0) canvas.drawArc(rect, 135f, 270f * percent / 100f, false, arc)
+        if (percent > 0) canvas.drawArc(rect, 115f, 310f * percent / 100f, false, arc)
         value.textSize = side * 0.25f
         val cy = side / 2 - (value.descent() + value.ascent()) / 2
         canvas.drawText("$percent%", side / 2, cy - if (caption.isEmpty()) 0f else side * 0.06f, value)

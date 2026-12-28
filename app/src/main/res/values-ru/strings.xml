@@ -10,7 +10,7 @@
 
     <string name="nav_dashboard">Главная</string>
     <string name="nav_clean">Очистка</string>
-    <string name="nav_apps">Лишние приложения</string>
+    <string name="nav_apps">Приложения</string>
     <string name="nav_turbo">Турбо</string>
     <string name="nav_settings">Настройки</string>
 
@@ -20,7 +20,7 @@
     <string name="turbo_off">Турбо: выключено</string>
 
     <string name="dashboard_title">Ваш телевизор</string>
-    <string name="ram">Оперативная память</string>
+    <string name="ram">Память (RAM)</string>
     <string name="storage">Хранилище</string>
     <string name="free_of">Свободно %1$s из %2$s</string>
     <string name="turbo_card_off_title">Турбо выключено</string>
@@ -31,7 +31,7 @@
     <string name="optimize">Оптимизировать</string>
     <string name="toggle_free_ram_on">Освобождать RAM: вкл</string>
     <string name="toggle_free_ram_off">Освобождать RAM: выкл</string>
-    <string name="optimize_honest_note">Glide TV показывает только реально измеренный результат. Android сам управляет памятью, поэтому освобождать RAM полезнее всего прямо перед запуском тяжёлого приложения или игры.</string>
+    <string name="optimize_honest_note">Освобождать RAM полезнее всего перед запуском игры или тяжёлого приложения.</string>
     <string name="step_caches">Очистка кеша приложений…</string>
     <string name="step_ram">Освобождение памяти…</string>
     <string name="report_title">Готово</string>
@@ -227,7 +227,7 @@
     <string name="home_preset_oled">Чёрный OLED</string>
     <string name="home_preset_glass">Стекло</string>
     <string name="home_preset_dock_hint">Полоса избранного сверху, остальные приложения сеткой под ней.</string>
-    <string name="home_preset_oled_hint">Чистый чёрный, шесть приложений в ряду, без подписей: названо только приложение в фокусе.</string>
+    <string name="home_preset_oled_hint">Чёрный фон. Видно название только выбранного приложения.</string>
     <string name="home_preset_glass_hint">Полупрозрачная полоса избранного поверх нарисованного фона.</string>
     <string name="home_grid">Сетка</string>
     <string name="home_columns">Приложений в ряду</string>
@@ -258,10 +258,10 @@
     <string name="home_preset_zen">Дзен</string>
     <string name="home_preset_metro">Плитка</string>
     <string name="home_preset_rows">Ряды</string>
-    <string name="home_preset_cinema_hint">Название приложения в фокусе крупно, свечение в его цвете и одна лента приложений внизу. По мотивам верхней полки CleanYourTV.</string>
-    <string name="home_preset_zen_hint">Только часы и список названий крупным шрифтом: без иконок и баннеров. По мотивам форка Zen list.</string>
-    <string name="home_preset_metro_hint">Плоские плитки в цвете приложения, название внутри. По мотивам темы Retro Metro.</string>
-    <string name="home_preset_rows_hint">Ряды с заголовками, листаются вбок: избранное, приложения, игры. По мотивам Leanback Launcher 2014 года.</string>
+    <string name="home_preset_cinema_hint">Крупный заголовок и лента приложений с цветной подсветкой.</string>
+    <string name="home_preset_zen_hint">Часы и список приложений крупным шрифтом.</string>
+    <string name="home_preset_metro_hint">Цветные плитки с названиями приложений.</string>
+    <string name="home_preset_rows_hint">Отдельные ленты для избранного, приложений и игр.</string>
     <string name="home_bg_graphite">Графит</string>
     <string name="home_row_favorites">Избранное</string>
     <string name="home_row_apps">Приложения</string>

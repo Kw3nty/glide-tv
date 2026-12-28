@@ -115,6 +115,35 @@ class HomeSwitcherTest {
 
     // ── Android TV: мастера нет ──
 
+    @Test fun thirdPartyLauncherWithEqualPriorityIsNeverDisabled() = runBlocking {
+        val tv = androidTv().apply {
+            enabled[TVLAUNCHER] = false
+            extra += HomeClaimant("another.home", "another.home.Main", 0)
+            preferred = "another.home/another.home.Main"
+            hasShell = false
+        }
+        val s = switcher(tv)
+        assertEquals(SwitchResult.NEED_PICKER, s.apply())
+        tv.hasShell = true
+        assertFalse(s.status().stockCanBeDisabled)
+        assertEquals(SwitchResult.FAILED, s.disableStock())
+        assertTrue(tv.disabled().isEmpty())
+        assertEquals(RestoreResult.DONE, s.restore())
+        assertEquals("another.home/another.home.Main", tv.resolvedHome())
+    }
+
+    @Test fun secondConfirmationCannotOverwriteRestoreJournal() = runBlocking {
+        val tv = googleTv()
+        val s = switcher(tv)
+        s.apply()
+        assertEquals(SwitchResult.DONE, s.disableStock())
+        val disabled = tv.disabledStock
+        assertEquals(SwitchResult.FAILED, s.disableStock())
+        assertEquals(disabled, tv.disabledStock)
+        assertEquals(RestoreResult.DONE, s.restore())
+        assertFalse(tv.violated)
+    }
+
     @Test fun androidTvFullCycle() = runBlocking {
         val tv = androidTv()
         val s = switcher(tv)

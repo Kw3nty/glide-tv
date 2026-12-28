@@ -2,6 +2,7 @@ package app.glidetv.ui
 
 import android.content.res.ColorStateList
 import android.graphics.Rect
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -10,7 +11,9 @@ import app.glidetv.clean.OptimizeReport
 import app.glidetv.clean.OptimizeStep
 import app.glidetv.clean.StepStatus
 import app.glidetv.engine.EngineKind
+import app.glidetv.ui.home.ThemesActivity
 import app.glidetv.ui.widgets.Palette
+import app.glidetv.ui.widgets.Poster
 import app.glidetv.ui.widgets.RingGauge
 import app.glidetv.ui.widgets.StatusView
 import app.glidetv.ui.widgets.Tone
@@ -18,7 +21,6 @@ import app.glidetv.ui.widgets.TvScrollView
 import app.glidetv.ui.widgets.Type
 import app.glidetv.ui.widgets.WRAP
 import app.glidetv.ui.widgets.actionButton
-import app.glidetv.ui.widgets.addButtons
 import app.glidetv.ui.widgets.addSpaced
 import app.glidetv.ui.widgets.card
 import app.glidetv.ui.widgets.dp
@@ -26,7 +28,6 @@ import app.glidetv.ui.widgets.horizontal
 import app.glidetv.ui.widgets.icon
 import app.glidetv.ui.widgets.iconView
 import app.glidetv.ui.widgets.lp
-import app.glidetv.ui.widgets.screenHeader
 import app.glidetv.ui.widgets.text
 import app.glidetv.ui.widgets.vertical
 import app.glidetv.util.Format
@@ -56,27 +57,32 @@ class DashboardScreen(activity: MainActivity) : Screen(activity) {
     private lateinit var resultLines: LinearLayout
     private var running = false
 
-    // Отступы 16dp, а не 24: весь экран (с баннером «Турбо» и примечанием в три строки на русском)
-    // должен помещаться в ≈470dp без прокрутки, иначе при движении фокуса он «прыгает»
     override fun createView(): View = TvScrollView(ctx).apply {
         isFillViewport = true
         addView(ctx.vertical {
-            screenHeader(string(R.string.dashboard_title), graph.platform.displayName, gapDp = 16)
+            addSpaced(ctx.horizontal {
+                addView(ctx.text(string(R.string.dashboard_title), Type.TITLE, bold = true), lp(0, WRAP, 1f))
+                addView(ctx.text(graph.platform.displayName, Type.CAPTION, Palette.TEXT_DIM).apply {
+                    maxWidth = dp(315)
+                    maxLines = 2
+                    gravity = android.view.Gravity.END
+                })
+            }, 16)
 
             // Карточки одной высоты (MATCH): подпись в одной может занять две строки, в другой — одну
             val row = ctx.horizontal { gravity = android.view.Gravity.TOP }
-            row.addSpaced(metricCard(R.drawable.ic_memory, R.string.ram).also {
-                ramGauge = it.getChildAt(0) as RingGauge
-                ramText = (it.getChildAt(1) as LinearLayout).getChildAt(1) as TextView
-            }, 16, lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-            row.addSpaced(metricCard(R.drawable.ic_storage, R.string.storage).also {
-                storageGauge = it.getChildAt(0) as RingGauge
-                storageText = (it.getChildAt(1) as LinearLayout).getChildAt(1) as TextView
-            }, 0, lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            ramGauge = RingGauge(ctx, 86, Palette.ACCENT)
+            storageGauge = RingGauge(ctx, 86, Palette.ACCENT_2)
+            ramText = ctx.text("", 15f, Palette.TEXT_DIM)
+            storageText = ctx.text("", 15f, Palette.TEXT_DIM)
+            row.addSpaced(metricCard(R.drawable.ic_memory, R.string.ram, ramGauge, ramText),
+                16, lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+            row.addSpaced(metricCard(R.drawable.ic_storage, R.string.storage, storageGauge, storageText),
+                0, lp(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
             addSpaced(row, 16)
 
             // Баннер виден только без «Турбо»: когда оно включено, статус уже показан в меню слева
-            turboCard = ctx.card(focusable = true, paddingDp = 16) {
+            turboCard = ctx.card(focusable = true, paddingDp = 13) {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = android.view.Gravity.CENTER_VERTICAL
                 addSpaced(ctx.iconView(R.drawable.ic_bolt, Palette.WARN, 32), 16)
@@ -93,14 +99,16 @@ class DashboardScreen(activity: MainActivity) : Screen(activity) {
                 addView(turboAction, LinearLayout.LayoutParams(WRAP, WRAP).apply { leftMargin = dp(16) })
                 setOnClickListener { activity.show("turbo") }
             }
-            addSpaced(turboCard, 16)
 
             optimizeButton = ctx.actionButton(string(R.string.optimize), primary = true, iconRes = R.drawable.ic_clean) { optimize() }
             killToggle = ctx.actionButton("", iconRes = R.drawable.ic_memory) {
                 graph.prefs.optimizeKillBackground = !graph.prefs.optimizeKillBackground
                 renderToggle()
             }
-            addSpaced(ctx.horizontal { addButtons(optimizeButton, killToggle) }, 16)
+            addSpaced(ctx.horizontal {
+                addSpaced(optimizeButton, 16, lp(0, WRAP, 1f))
+                addView(killToggle, lp(0, WRAP, 1f))
+            }, 16)
             status = StatusView(ctx).also { addSpaced(it, 16) }
 
             resultCard = ctx.card {
@@ -113,26 +121,34 @@ class DashboardScreen(activity: MainActivity) : Screen(activity) {
             }
             addSpaced(resultCard, 24)
 
+            addSpaced(ctx.horizontal {
+                addSpaced(Poster(ctx, string(R.string.home_title), R.drawable.layout_glide, large = true).apply {
+                    setOnClickListener { activity.show("home") }
+                }, 16, lp(0, dp(88), 1f))
+                addView(Poster(ctx, string(R.string.nav_themes), R.drawable.theme_cover, large = true).apply {
+                    setOnClickListener { ThemesActivity.open(activity) }
+                }, lp(0, dp(88), 1f))
+            }, 16)
+            addSpaced(turboCard, 14)
             addSpaced(ctx.text(string(R.string.optimize_honest_note), Type.CAPTION, Palette.TEXT_DIM), 0)
         })
     }
 
-    /**
-     * Карточка метрики: кольцо слева, справа название и «свободно X из Y».
-     * Кольцо 96dp и отступы 16dp оставляют подписи ≈116dp: «Оперативная» помещается целиком
-     * (при 96dp слово рвалось посередине и заголовок занимал три строки).
-     */
-    private fun metricCard(iconRes: Int, title: Int): LinearLayout = ctx.card(paddingDp = 16) {
+    private fun metricCard(iconRes: Int, title: Int, gauge: RingGauge, summary: TextView) = ctx.card(paddingDp = 14) {
         orientation = LinearLayout.HORIZONTAL
         gravity = android.view.Gravity.CENTER_VERTICAL
-        addView(RingGauge(ctx, sizeDp = 96).apply { caption = string(R.string.used) },
-            LinearLayout.LayoutParams(WRAP, WRAP).apply { rightMargin = dp(16) })
+        val tint = if (gauge === ramGauge) 0xff204249.toInt() else 0xff323859.toInt()
+        background = GradientDrawable(GradientDrawable.Orientation.TR_BL, intArrayOf(tint, Palette.CARD)).apply {
+            cornerRadius = dp(20).toFloat()
+            setStroke(1, 0x30ffffff)
+        }
+        addView(gauge.apply { caption = string(R.string.used) }, lp(WRAP, WRAP).apply { rightMargin = dp(14) })
         addView(ctx.vertical {
             addView(ctx.horizontal {
-                addSpaced(ctx.iconView(iconRes, Palette.ACCENT, 20), 8)
+                addSpaced(ctx.iconView(iconRes, gauge.color, 20), 7)
                 addView(ctx.text(string(title), Type.SECONDARY, bold = true), lp(0, WRAP, 1f))
             }, lp().apply { bottomMargin = dp(8) })
-            addView(ctx.text("", Type.SECONDARY, Palette.TEXT_DIM))
+            addView(summary)
         }, lp(0, WRAP, 1f))
     }
 

@@ -28,6 +28,7 @@ data class WatchItem(
     val engagedAt: Long,
     val positionMs: Long,
     val durationMs: Long,
+    val fromList: Boolean = false,
 ) {
     /** Доля просмотренного 0..1; -1 — приложение её не сообщило. */
     val progress: Float
@@ -87,7 +88,7 @@ object WatchNext {
                         title = c.getString(2).orEmpty().trim(),
                         subtitle = listOfNotNull(
                             season.takeIf { it.isNotEmpty() }?.let { "S$it" },
-                            episode.takeIf { it.isNotEmpty() }?.let { "E$it" },
+                            episode.takeIf { it.isNotEmpty() && episodeTitle != "Серия $it" }?.let { "E$it" },
                             episodeTitle.takeIf { it.isNotEmpty() },
                         ).joinToString(" · "),
                         poster = c.getString(6)?.trim()?.takeIf { it.isNotEmpty() },
@@ -107,14 +108,15 @@ object WatchNext {
      * Что показывать: только «продолжить» и «следующая серия» (остальное — новинки и реклама), не старше
      * полутора месяцев, не досмотренное до конца, от установленных и не скрытых приложений, новые первыми.
      */
-    fun pick(rows: List<WatchItem>, now: Long, allowed: Set<String>, self: String): List<WatchItem> =
+    fun pick(rows: List<WatchItem>, now: Long, allowed: Set<String>, self: String,
+             onePerApp: Boolean = false): List<WatchItem> =
         rows.asSequence()
             .filter { it.type == TYPE_CONTINUE || it.type == TYPE_NEXT }
             .filter { it.title.isNotEmpty() && it.pkg != self && it.pkg in allowed }
             .filter { it.engagedAt <= 0 || now - it.engagedAt <= MAX_AGE_MS }
             .filter { it.type != TYPE_CONTINUE || it.progress < FINISHED }
             .sortedByDescending { it.engagedAt }
-            .distinctBy { it.pkg to (it.title + "|" + it.subtitle) }
+            .distinctBy { it.pkg to if (onePerApp) "" else (it.title + "|" + it.subtitle) }
             .take(LIMIT)
             .toList()
 
@@ -140,7 +142,7 @@ object WatchNext {
 
 /**
  * Обложки для «Продолжить просмотр». Приложения дают их ссылкой: обычно https, реже content:// или
- * android.resource://. Это единственное место, где главный экран ходит в сеть, и только пока строка включена.
+ * android.resource://. Обложки загружаются только при показе строки.
  * Кеш — в памяти, на диск ничего не пишется.
  */
 object Posters {

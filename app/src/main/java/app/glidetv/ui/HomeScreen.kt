@@ -34,7 +34,8 @@ import app.glidetv.ui.widgets.icon
 import app.glidetv.ui.widgets.iconView
 import app.glidetv.ui.widgets.lp
 import app.glidetv.ui.widgets.onFocusColors
-import app.glidetv.ui.widgets.screenHeader
+import app.glidetv.ui.widgets.Poster
+import app.glidetv.ui.widgets.WRAP
 import app.glidetv.ui.widgets.text
 import app.glidetv.ui.widgets.vertical
 import kotlinx.coroutines.launch
@@ -54,6 +55,8 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
     private lateinit var stockRow: LinearLayout
     private lateinit var stockButton: TextView
     private lateinit var presetHint: TextView
+    private lateinit var gridTitle: TextView
+    private lateinit var columnsTitle: TextView
     private lateinit var clockButton: TextView
     private lateinit var labelsButton: TextView
     private lateinit var gridNote: TextView
@@ -62,42 +65,66 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
     private lateinit var watchNote: TextView
     private lateinit var hiddenButton: TextView
     private lateinit var status: StatusView
-    private val presetButtons = ArrayList<Pair<HomePreset, TextView>>()
+    private val presetButtons = ArrayList<Pair<HomePreset, Poster>>()
     private val columnButtons = ArrayList<Pair<Int, TextView>>()
     private val backgroundButtons = ArrayList<Pair<HomeBackground, TextView>>()
 
     override fun createView(): View = TvScrollView(ctx).apply {
         addView(ctx.vertical {
-            screenHeader(string(R.string.home_title), string(R.string.home_subtitle), gapDp = 16)
-
-            addSpaced(ctx.card {
-                state = ctx.text("", Type.BODY).also { addSpaced(it, 16) }
-                makeButton = ctx.actionButton(string(R.string.home_make), primary = true, iconRes = R.drawable.ic_home) { makeHome() }
+            addSpaced(ctx.text(string(R.string.home_title), Type.TITLE, bold = true), 2)
+            state = ctx.text("", Type.SECONDARY, Palette.TEXT_DIM).also { addSpaced(it, 20) }
+            addSpaced(ctx.vertical {
+                HomePreset.values().toList().chunked(4).forEachIndexed { row, presets ->
+                    addSpaced(ctx.horizontal {
+                        presets.forEachIndexed { index, preset ->
+                            val poster = Poster(ctx, presetName(preset), thumbnail(preset)).apply {
+                                setOnClickListener {
+                                    if (preset == config.preset) preview() else {
+                                        config.applyPreset(preset)
+                                        render()
+                                    }
+                                }
+                                val scale = onFocusChangeListener
+                                setOnFocusChangeListener { v, focused ->
+                                    scale?.onFocusChange(v, focused)
+                                    describe(if (focused) preset else config.preset)
+                                }
+                            }
+                            presetButtons += preset to poster
+                            addSpaced(poster, if (index == presets.lastIndex) 0 else 11, lp(0, dp(118), 1f))
+                        }
+                    }, if (row == 0) 14 else 13)
+                }
+                presetHint = ctx.text("", 15f, Palette.TEXT_DIM).apply {
+                    maxLines = 2
+                    minLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                }.also { addView(it) }
+            }, 16)
+            // Статус переключения должен оставаться рядом с кнопкой, даже если вся галерея уже не помещается.
+            addSpaced(ctx.vertical {
+                makeButton = ctx.actionButton(string(R.string.home_make), iconRes = R.drawable.ic_home) { makeHome() }
                 restoreButton = ctx.actionButton(string(R.string.home_restore), iconRes = R.drawable.ic_restore) { restore() }
-                previewButton = ctx.actionButton(string(R.string.home_preview), iconRes = R.drawable.ic_search) { preview() }
-                addView(ctx.horizontal { addButtons(makeButton, restoreButton, previewButton) })
+                previewButton = ctx.actionButton(string(R.string.home_preview), primary = true, iconRes = R.drawable.ic_play_small) { preview() }
+                addView(ctx.horizontal {
+                    addSpaced(previewButton, 12, lp(0, WRAP, 1f))
+                    addView(makeButton, lp(0, WRAP, 1.2f))
+                    addView(restoreButton, lp(0, WRAP, 1.2f))
+                })
                 stockButton = ctx.actionButton(string(R.string.home_disable_stock), iconRes = R.drawable.ic_power) { confirmDisableStock() }
                 stockRow = ctx.horizontal { addButtons(stockButton) }
-                addView(stockRow, lp().apply { topMargin = ctx.dp(16) })
-            }, 16)
-
-            status = StatusView(ctx).also { addSpaced(it, 16) }
-
-            section(this, R.drawable.ic_tv, R.string.home_preset) {
-                // Семь кнопок в один ряд не помещаются в карточку
-                HomePreset.values().toList().chunked(3).forEachIndexed { i, rowItems ->
-                    addView(ctx.horizontal {
-                        addButtons(*rowItems.map { preset ->
-                            choice(presetName(preset)) { config.applyPreset(preset); render() }.also { presetButtons += preset to it }
-                        }.toTypedArray())
-                    }, lp().apply { if (i > 0) topMargin = ctx.dp(16) })
+                addView(stockRow, lp().apply { topMargin = dp(14) })
+                status = StatusView(ctx).also { addView(it, lp().apply { topMargin = dp(12) }) }
+                val actions = this
+                status.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    if (status.visibility == View.VISIBLE && actions.hasFocus()) {
+                        actions.requestRectangleOnScreen(android.graphics.Rect(0, 0, actions.width, actions.height))
+                    }
                 }
-                presetHint = ctx.text("", Type.SECONDARY, Palette.TEXT_DIM)
-                addView(presetHint, lp().apply { topMargin = ctx.dp(16) })
-            }
+            }, 27)
 
             section(this, R.drawable.ic_apps, R.string.home_grid) {
-                addSpaced(ctx.text(string(R.string.home_columns), Type.SECONDARY, Palette.TEXT_DIM), 8)
+                columnsTitle = ctx.text("", Type.SECONDARY, Palette.TEXT_DIM).also { addSpaced(it, 8) }
                 addSpaced(ctx.horizontal {
                     addButtons(*(HomeConfig.MIN_COLUMNS..HomeConfig.MAX_COLUMNS).map { n ->
                         choice(n.toString()) { config.columns = n; render() }.also { columnButtons += n to it }
@@ -123,7 +150,14 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
                 HomeBackground.values().toList().chunked(3).forEachIndexed { i, rowItems ->
                     addView(ctx.horizontal {
                         addButtons(*rowItems.map { bg ->
-                            choice(backgroundName(bg)) { config.background = bg; render() }.also { backgroundButtons += bg to it }
+                            choice(backgroundName(bg)) {
+                                config.background = bg
+                                if (config.preset == HomePreset.GLIDE) {
+                                    config.videoWallpaper = false
+                                    config.scene = -1
+                                }
+                                render()
+                            }.also { backgroundButtons += bg to it }
                         }.toTypedArray())
                     }, lp().apply { if (i > 0) topMargin = ctx.dp(16) })
                 }
@@ -141,7 +175,9 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
         parent.addSpaced(ctx.card {
             addView(ctx.horizontal {
                 addSpaced(ctx.iconView(iconRes, Palette.ACCENT), 12)
-                addView(ctx.text(string(title), Type.SECTION, bold = true))
+                addView(ctx.text(string(title), Type.SECTION, bold = true).also {
+                    if (title == R.string.home_grid) gridTitle = it
+                })
             }, lp().apply { bottomMargin = ctx.dp(16) })
             body()
         }, if (last) 0 else 16)
@@ -163,7 +199,24 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
         setCompoundDrawables(drawable, null, null, null)
     }
 
+    private fun thumbnail(preset: HomePreset) = when (preset) {
+        HomePreset.GLIDE -> R.drawable.layout_glide
+        HomePreset.DOCK -> R.drawable.layout_dock
+        HomePreset.OLED -> R.drawable.layout_oled
+        HomePreset.GLASS -> R.drawable.layout_glass
+        HomePreset.CINEMA -> R.drawable.layout_cinema
+        HomePreset.ZEN -> R.drawable.layout_zen
+        HomePreset.METRO -> R.drawable.layout_tiles
+        HomePreset.ROWS -> R.drawable.layout_rows
+    }
+
+    private fun describe(preset: HomePreset) {
+        val action = if (preset == config.preset) R.string.layout_open else R.string.layout_select
+        presetHint.text = string(action, presetName(preset), presetHint(preset))
+    }
+
     private fun presetName(preset: HomePreset) = string(when (preset) {
+        HomePreset.GLIDE -> R.string.glide_home
         HomePreset.DOCK -> R.string.home_preset_dock
         HomePreset.OLED -> R.string.home_preset_oled
         HomePreset.GLASS -> R.string.home_preset_glass
@@ -174,6 +227,7 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
     })
 
     private fun presetHint(preset: HomePreset) = string(when (preset) {
+        HomePreset.GLIDE -> R.string.gh_hint
         HomePreset.DOCK -> R.string.home_preset_dock_hint
         HomePreset.OLED -> R.string.home_preset_oled_hint
         HomePreset.GLASS -> R.string.home_preset_glass_hint
@@ -192,10 +246,11 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
         HomeBackground.OCEAN -> R.string.home_bg_ocean
     })
 
-    override fun defaultFocus(): View =
-        if (makeButton.visibility == View.VISIBLE) makeButton else restoreButton
+    override fun defaultFocus(): View = presetButtons.firstOrNull { it.first == config.preset }?.second ?: previewButton
 
-    override fun onShow() = render()
+    override fun onShow() {
+        scope.launch { graph.engines.state.collect { render() } }
+    }
 
     private fun render() {
         val s = switcher.status()
@@ -226,8 +281,13 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
 
         presetButtons.forEach { (preset, button) -> button.mark(preset == config.preset) }
         columnButtons.forEach { (n, button) -> button.mark(n == config.columns) }
-        backgroundButtons.forEach { (bg, button) -> button.mark(bg == config.background) }
-        presetHint.text = presetHint(config.preset)
+        val glide = config.preset == HomePreset.GLIDE
+        gridTitle.setText(if (glide) R.string.gh_dock else R.string.home_grid)
+        columnsTitle.setText(if (glide) R.string.gh_capacity else R.string.home_columns)
+        backgroundButtons.forEach { (bg, button) ->
+            button.mark(bg == config.background && (!glide || (config.scene < 0 && !config.videoWallpaper)))
+        }
+        describe(presetButtons.firstOrNull { it.second.isFocused }?.first ?: config.preset)
         clockButton.text = string(if (config.clock) R.string.home_clock_on else R.string.home_clock_off)
         labelsButton.text = string(if (config.labels) R.string.home_labels_on else R.string.home_labels_off)
 
@@ -236,7 +296,7 @@ class HomeScreen(activity: MainActivity) : Screen(activity) {
         // не нажимаются, но фокус на них остаётся и виден.
         val layout = config.preset.layout
         val usesColumns = layout != HomeLayout.LIST
-        val usesLabels = layout == HomeLayout.GRID || layout == HomeLayout.ROWS
+        val usesLabels = glide || layout == HomeLayout.GRID || layout == HomeLayout.ROWS
         columnButtons.forEach { (_, button) -> button.isEnabled = usesColumns }
         labelsButton.isEnabled = usesLabels
         gridNote.visibility = if (usesColumns && usesLabels) View.GONE else View.VISIBLE

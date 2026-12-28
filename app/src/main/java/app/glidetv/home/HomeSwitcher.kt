@@ -144,7 +144,7 @@ class HomeSwitcher(
     private fun strongerLauncherExists(): Boolean =
         device.claimants().any { it.pkg != device.self && !CoreGuard.isCore(it.pkg) && it.priority > 0 }
 
-    private fun glideRegistered(): Boolean = device.claimants().any { it.pkg == device.self }
+    private fun glideRegistered(): Boolean = device.claimants().any { it.pkg == device.self && it.cls == ALIAS }
 
     /** Системные приложения, которые заберут Home, как только лаунчер [stock] будет отключён. */
     private fun blockers(stock: String): List<String> =
@@ -162,10 +162,11 @@ class HomeSwitcher(
         store.disabledStock = packages.joinToString(SEP)
     }
 
-    /** Лаунчер, который мешает: прежний Home, а если он неизвестен — единственный другой лаунчер. */
+    /** Обычные сторонние лаунчеры с нулевым приоритетом отключать не нужно. */
     private fun stockPackage(): String? {
         val previous = pkgOf(store.previousHome.ifEmpty { null })
-        val others = otherLaunchers()
+        val others = device.claimants().filter { it.priority > 0 }.map { it.pkg }
+            .filter { it != device.self && !CoreGuard.isCore(it) && it !in WIZARDS }.distinct()
         return when {
             previous != null && previous in others -> previous
             others.size == 1 -> others[0]
@@ -179,7 +180,7 @@ class HomeSwitcher(
         val glide = isGlide(now)
         val disabled = disabledByUs()
         val stock = stockPackage()
-        val pending = active && !glide && disabled.isEmpty() && stock != null
+        val pending = active && disabled.isEmpty() && stock != null && pkgOf(now) == stock && glideRegistered()
         val blockers = if (pending) blockers(stock!!) else emptyList()
         val unknown = blockers.firstOrNull { it !in WIZARDS }
         val wizard = blockers.firstOrNull { it in WIZARDS }
@@ -221,9 +222,9 @@ class HomeSwitcher(
      * Ничего не удаляется; [restore] включает всё обратно.
      */
     suspend fun disableStock(): SwitchResult {
-        if (!device.hasShell) return SwitchResult.FAILED
+        if (!device.hasShell || disabledByUs().isNotEmpty()) return SwitchResult.FAILED
         val stock = stockPackage() ?: return SwitchResult.FAILED
-        if (!device.isAliasEnabled() || !glideRegistered()) return SwitchResult.FAILED
+        if (pkgOf(device.resolvedHome()) != stock || !device.isAliasEnabled() || !glideRegistered()) return SwitchResult.FAILED
         if (!PackageName.isValid(stock) || stock == device.self || CoreGuard.isCore(stock)) return SwitchResult.FAILED
 
         // Всё проверяем до первого изменения: если Home достанется не Glide TV, лаунчер не отключаем вовсе
@@ -260,6 +261,10 @@ class HomeSwitcher(
             }
         }
 
+        if (!glideRegistered()) {
+            undo(stock, wizards)
+            return SwitchResult.FAILED
+        }
         device.disable(stock)
         device.setHome(selfComponent)
         device.settle()
@@ -312,7 +317,7 @@ class HomeSwitcher(
                 return RestoreResult.FAILED
             }
             // Мастер включаем, только когда на ТВ есть включённый лаунчер сильнее него
-            if (wizards.isNotEmpty() && otherLaunchers().isEmpty()) {
+            if (wizards.isNotEmpty() && stockPackage() == null) {
                 record(wizards)
                 device.log("Главный экран: стандартного лаунчера нет — мастер настройки оставлен выключенным", true)
                 return RestoreResult.FAILED

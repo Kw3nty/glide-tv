@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -25,10 +26,13 @@ import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
@@ -40,12 +44,15 @@ import android.widget.TextView
 import android.widget.Toast
 import app.glidetv.GlideApp
 import app.glidetv.R
+import app.glidetv.clean.StepStatus
 import app.glidetv.home.DockStyle
 import app.glidetv.home.HomeBackground
 import app.glidetv.home.HomeConfig
 import app.glidetv.home.HomeLayout
 import app.glidetv.home.HomeSwitcher
 import app.glidetv.home.Posters
+import app.glidetv.home.RecentSlot
+import app.glidetv.home.RecentViewing
 import app.glidetv.home.WatchItem
 import app.glidetv.home.WatchNext
 import app.glidetv.ui.MainActivity
@@ -64,6 +71,7 @@ import app.glidetv.ui.widgets.rounded
 import app.glidetv.ui.widgets.text
 import app.glidetv.ui.widgets.vertical
 import app.glidetv.util.Locales
+import app.glidetv.util.Format
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -175,8 +183,13 @@ object HomeApps {
         val visible = all.filter { it.pkg !in hidden }.sortedBy { it.label.lowercase(Locale.ROOT) }
         val chosen = config.favorites
         val favorites = if (chosen.isEmpty()) {
-            val popular = visible.filter { it.pkg in POPULAR }.sortedBy { POPULAR.indexOf(it.pkg) }
-            (popular + visible.filter { it.pkg !in POPULAR }).take(columns)
+            val priority = if (config.preset.layout == HomeLayout.GLIDE) POPULAR + listOf(
+                "org.smarttube.beta", "org.smarttube.stable", "cc.animeon.tv", "ru.yourok.torrserve",
+                "com.android.tv", "com.google.android.play.games", "com.android.vending", self,
+            ) else POPULAR
+            val sorted = visible.sortedBy { priority.indexOf(it.pkg).takeIf { n -> n >= 0 } ?: Int.MAX_VALUE }
+            // У двух сборок одного приложения может совпадать подпись. Обе остаются в «Все приложения».
+            (if (config.preset.layout == HomeLayout.GLIDE) sorted.distinctBy { it.label } else sorted).take(columns)
         } else {
             val byPkg = visible.associateBy { it.pkg }
             chosen.mapNotNull { byPkg[it] }
@@ -218,7 +231,7 @@ object HomeBackgrounds {
 }
 
 /**
- * Главный экран ТВ от Glide TV. Без сети, фоновых служб и рекомендаций.
+ * Главный экран ТВ от Glide TV. У Glide Home свои виджеты, обои и док в GlideHomeView.
  * Раскладку задаёт пресет ([HomeLayout]), остальное — [HomeConfig]:
  *
  * - GRID — часы, полоса избранного и сетка («Док», «Чёрный OLED», «Стекло»);
@@ -234,9 +247,42 @@ class HomeActivity : Activity() {
     private lateinit var config: HomeConfig
     private lateinit var root: HomeRoot
     private val scope = MainScope()
+    internal val panels by lazy { GlidePanels(this, config, scope) }
+    private var glide: GlideHomeView? = null
+    private var saver: GlideSaver? = null
+    private var idle: Job? = null
+    private var cleaning: Job? = null
+    private var foreground = false
+    private var wakeKey = KeyEvent.KEYCODE_UNKNOWN
 
     private var apps: List<HomeApp> = emptyList()
     private var watch: List<WatchItem> = emptyList()
+    private var listingsGranted = false
+    private var watchingListings = false
+    private var listingsRefresh: Job? = null
+    // Приложение может записать прогресс уже после того, как лаунчер вернулся на экран.
+    private val listingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean) {
+            if (!watchingListings) return
+            listingsRefresh?.cancel()
+            listingsRefresh = scope.launch { delay(350); reload() }
+        }
+    }
+
+    private fun observeListings(enabled: Boolean) {
+        if (enabled == watchingListings) return
+        if (enabled) {
+            watchingListings = runCatching {
+                for (path in listOf("watch_next_program", "preview_program")) {
+                    contentResolver.registerContentObserver(Uri.parse("content://android.media.tv/$path"), true, listingsObserver)
+                }
+            }.onFailure { contentResolver.unregisterContentObserver(listingsObserver) }.isSuccess
+        } else {
+            watchingListings = false
+            listingsRefresh?.cancel()
+            contentResolver.unregisterContentObserver(listingsObserver)
+        }
+    }
     private var stamp = -1
     private var rendered = false
     private var preview = false
@@ -327,6 +373,8 @@ class HomeActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        panels.close()
+        stopSaver()
         val nowPreview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
         if (nowPreview != preview) {
             preview = nowPreview
@@ -334,6 +382,90 @@ class HomeActivity : Activity() {
         } else if (!preview) {
             // Home на главном экране — в начало, как у стандартного лаунчера
             focusFirst()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        foreground = true
+        if (stamp == config.stamp) glide?.start()
+        armSaver()
+    }
+
+    override fun onPause() {
+        foreground = false
+        idle?.cancel()
+        stopSaver()
+        glide?.stop()
+        super.onPause()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) armSaver() else idle?.cancel()
+    }
+
+    private fun armSaver() {
+        idle?.cancel()
+        if (!foreground || glide == null || saver != null || !hasWindowFocus()) return
+        val minutes = config.idleMinutes
+        if (minutes > 0) idle = scope.launch {
+            delay(minutes * 60_000L)
+            if (foreground && hasWindowFocus()) startSaver()
+        }
+    }
+
+    internal fun startSaver() {
+        if (saver != null || !foreground) return
+        idle?.cancel()
+        glide?.stop()
+        saver = GlideSaver(this).also { root.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
+    }
+
+    private fun stopSaver() {
+        val overlay = saver ?: return
+        root.removeView(overlay)
+        saver = null
+        if (foreground) { glide?.start(); armSaver() }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (saver != null && event.action == KeyEvent.ACTION_DOWN) {
+            wakeKey = event.keyCode
+            stopSaver()
+            return true
+        }
+        if (event.keyCode == wakeKey && wakeKey != KeyEvent.KEYCODE_UNKNOWN) {
+            if (event.action == KeyEvent.ACTION_UP) wakeKey = KeyEvent.KEYCODE_UNKNOWN
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) armSaver()
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (saver != null) { stopSaver(); return true }
+            armSaver()
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode == RESULT_OK && (requestCode == GlidePanels.PICK_VIDEO || requestCode == GlidePanels.PICK_GIF)) {
+            data?.data?.let { panels.useVideo(it, requestCode == GlidePanels.PICK_GIF) }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == GlidePanels.READ_VIDEOS || requestCode == GlidePanels.READ_GIFS) {
+            panels.videos(requestCode == GlidePanels.READ_GIFS)
+        }
+        if (requestCode == GlidePanels.READ_LISTINGS) {
+            if (!WatchNext.hasPermission(this)) Toast.makeText(this, R.string.gh_access_note, Toast.LENGTH_LONG).show()
+            reload()
         }
     }
 
@@ -362,6 +494,8 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        observeListings(false)
+        loadJob?.cancel()
         if (registered) {
             unregisterReceiver(packageReceiver)
             registered = false
@@ -371,25 +505,33 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        panels.close()
         glowAnimator?.cancel()
         scope.cancel()
         super.onDestroy()
     }
 
     /** Перечитать приложения. Экран перерисовывается, только если изменился их список или настройки вида. */
-    private fun reload() {
+    internal fun reload() {
         loadJob?.cancel()
         loadJob = scope.launch {
-            val wantWatch = config.preset.layout == HomeLayout.SHELF && config.watchNext
-            val (loaded, rows) = withContext(Dispatchers.IO) {
+            val layout = config.preset.layout
+            val granted = WatchNext.hasPermission(this@HomeActivity)
+            observeListings(granted && layout == HomeLayout.GLIDE && config.recent)
+            val (loaded, picked) = withContext(Dispatchers.IO) {
                 val list = runCatching { HomeApps.load(this@HomeActivity) }.getOrDefault(emptyList())
-                list to (if (wantWatch) WatchNext.read(this@HomeActivity) else emptyList())
+                val visible = list.associate { it.pkg to it.label } - config.hidden
+                list to when {
+                    layout == HomeLayout.GLIDE -> RecentViewing.read(this@HomeActivity, visible, config)
+                    layout == HomeLayout.SHELF && config.watchNext -> WatchNext.pick(
+                        WatchNext.read(this@HomeActivity), System.currentTimeMillis(), visible.keys, packageName)
+                    else -> emptyList()
+                }
             }
-            val allowed = loaded.map { it.pkg }.toSet() - config.hidden
-            val picked = WatchNext.pick(rows, System.currentTimeMillis(), allowed, packageName)
-            val same = loaded.map { it.pkg } == apps.map { it.pkg } && picked == watch
+            val same = loaded.map { it.pkg } == apps.map { it.pkg } && picked == watch && listingsGranted == granted
             apps = loaded
             watch = picked
+            listingsGranted = granted
             if (!same || !rendered || stamp != config.stamp) render()
         }
     }
@@ -402,7 +544,10 @@ class HomeActivity : Activity() {
     private fun tileWidth(columns: Int) =
         (resources.displayMetrics.widthPixels - 2 * side - gap * (columns - 1)) / columns
 
-    private fun render() {
+    internal fun render() {
+        glide?.stop()
+        glide = null
+        idle?.cancel()
         stamp = config.stamp
         rendered = true
         val keep = focusPkg
@@ -423,6 +568,10 @@ class HomeActivity : Activity() {
         root.rowLock = layout != HomeLayout.LIST
 
         val screen = when {
+            layout == HomeLayout.GLIDE -> {
+                firstPkg = dock.firstOrNull()?.pkg ?: "@library"
+                GlideHomeView(this, dock, dock + rest, preview, watch).also { glide = it; it.showLibrary(panels.libraryOpen) }
+            }
             dock.isEmpty() && rest.isEmpty() -> emptyScreen()
             layout == HomeLayout.GRID -> gridScreen(dock, rest, columns)
             layout == HomeLayout.SHELF -> shelfScreen(dock + rest, columns)
@@ -431,7 +580,11 @@ class HomeActivity : Activity() {
             else -> rowsScreen(dock, rest, columns)
         }
         root.addView(screen, FrameLayout.LayoutParams(MATCH, MATCH))
-        if (preview) {
+        if (glide != null && foreground && saver == null) { glide?.start(); armSaver() }
+        if (saver != null) {
+            saver = GlideSaver(this).also { root.addView(it, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        }
+        if (preview && glide == null) {
             // Подсказка стоит там, где в раскладке пусто: в «Дзене» по центру снизу идёт список,
             // в «Рядах» слева снизу — кнопки настроек.
             val place = when (layout) {
@@ -736,6 +889,20 @@ class HomeActivity : Activity() {
     }
 
     /** Открыть то, что приложение просило открыть; не вышло — само приложение. */
+    internal fun openRecent(app: HomeApp, item: WatchItem?) {
+        val deep = item?.let { WatchNext.intentOf(it, packageName) }
+        if (deep != null && (deep.component == null || deep.component?.packageName == app.pkg) &&
+            runCatching { startActivity(deep.setPackage(app.pkg)) }.isSuccess) return
+        if (item == null && RecentSlot.SMARTTUBE.matches(app.pkg, app.label)) {
+            val history = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/tv#/zylon-surface?c=FEmy_youtube&resume"))
+                .setPackage(app.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (runCatching { startActivity(history) }.isSuccess) return
+        }
+        open(app.launch, app.label)
+    }
+
+    internal fun recentApps() = apps.filter { it.pkg != packageName && it.pkg !in config.hidden }
+
     private fun openWatch(item: WatchItem, app: HomeApp?) {
         val deep = WatchNext.intentOf(item, packageName)
         if (deep != null && runCatching { startActivity(deep) }.isSuccess) return
@@ -902,20 +1069,20 @@ class HomeActivity : Activity() {
     // ───────────────────────────── Действия ─────────────────────────────
 
     /** Экран сети: на ТВ это «Сеть и Интернет». Нет такого экрана в прошивке — открываем обычные настройки. */
-    private fun openWifi() {
+    internal fun openWifi() {
         val wifi = Intent(Settings.ACTION_WIFI_SETTINGS)
         val target = if (wifi.resolveActivity(packageManager) != null) wifi else Intent(Settings.ACTION_SETTINGS)
         open(target, getString(R.string.home_wifi))
     }
 
-    private fun open(intent: Intent, label: String = "") {
+    internal fun open(intent: Intent, label: String = "") {
         runCatching { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.onFailure {
             Toast.makeText(this, getString(R.string.home_cant_open, label), Toast.LENGTH_SHORT).show()
         }
     }
 
     /** Меню приложения (удержание OK или кнопка Menu): избранное, порядок, скрыть, сведения. */
-    private fun showMenu(app: HomeApp) {
+    internal fun showMenu(app: HomeApp) {
         val (dock, _) = HomeApps.arrange(apps, config, config.columns, packageName)
         // Пока пользователь ничего не выбирал, избранное — это автоматически собранный ряд
         val favorites = config.favorites.filter { it != HomeApps.NONE }.ifEmpty {
@@ -946,6 +1113,17 @@ class HomeActivity : Activity() {
         }
         items += getString(R.string.home_menu_info) to {
             open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + app.pkg)), app.label)
+        }
+        if (glide != null) {
+            val userApp = runCatching { packageManager.getApplicationInfo(app.pkg, 0).flags and ApplicationInfo.FLAG_SYSTEM == 0 }
+                .getOrDefault(false)
+            if (userApp && app.pkg != packageName) {
+                items += getString(R.string.gh_uninstall) to {
+                    open(Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.pkg, null)), app.label)
+                }
+            }
+            panels.appMenu(app, items)
+            return
         }
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(app.label)
@@ -979,7 +1157,33 @@ class HomeActivity : Activity() {
         firstPkg?.let { root.findViewWithTag<View>(it) }?.requestFocus()
     }
 
+    internal fun remember(tag: String) { focusPkg = tag }
+    internal fun showLibrary(open: Boolean) { glide?.showLibrary(open) }
+    internal fun nextPhoto() { glide?.nextPhoto() }
+
+    internal fun cleanRam() {
+        if (cleaning?.isActive == true) return
+        val graph = GlideApp.graph(this)
+        cleaning = scope.launch {
+            val before = withContext(Dispatchers.IO) { graph.memory.snapshot().availBytes }
+            val status = try { graph.optimizer.freeRam() } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) { StepStatus.FAILED }
+            val message = when (status) {
+                StepStatus.SKIPPED_NEEDS_TURBO -> getString(R.string.gh_need_turbo)
+                StepStatus.FAILED -> getString(R.string.operation_failed)
+                StepStatus.DONE -> {
+                    val after = withContext(Dispatchers.IO) { graph.memory.snapshot().availBytes }
+                    getString(R.string.report_ram, Format.bytes(this@HomeActivity, (after - before).coerceAtLeast(0)))
+                }
+            }
+            glide?.refreshStats()
+            Toast.makeText(this@HomeActivity, message, Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun updateClock() {
+        glide?.tick()
         val now = Date()
         clock?.text = android.text.format.DateFormat.getTimeFormat(this).format(now)
         val locale = locale()

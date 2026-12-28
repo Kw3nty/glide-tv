@@ -4,13 +4,12 @@ import android.app.Activity
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -19,6 +18,7 @@ import app.glidetv.AppGraph
 import app.glidetv.GlideApp
 import app.glidetv.R
 import app.glidetv.engine.EngineKind
+import app.glidetv.ui.home.ThemesActivity
 import app.glidetv.ui.widgets.MATCH
 import app.glidetv.ui.widgets.Palette
 import app.glidetv.ui.widgets.TvScrollView
@@ -27,6 +27,7 @@ import app.glidetv.ui.widgets.WRAP
 import app.glidetv.ui.widgets.chip
 import app.glidetv.ui.widgets.dp
 import app.glidetv.ui.widgets.focusBackground
+import app.glidetv.ui.widgets.horizontal
 import app.glidetv.ui.widgets.icon
 import app.glidetv.ui.widgets.lp
 import app.glidetv.ui.widgets.onFocusColors
@@ -40,7 +41,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
 /**
- * Единственная Activity. Слева — навигация, справа — текущий экран.
+ * Слева — навигация, справа — текущий экран.
  * Back с любого экрана возвращает на «Главную», с «Главной» — выход на home screen ТВ (TV-DB).
  */
 class MainActivity : Activity() {
@@ -88,10 +89,14 @@ class MainActivity : Activity() {
      * перепрыгивает на пункт меню слева, который случайно оказался ниже (и наоборот).
      * Между меню и экраном фокус переходит только влево/вправо.
      */
-    private class Column(context: Context) : FrameLayout(context) {
+    private class Column(context: Context, private val menu: (() -> View?)? = null) : FrameLayout(context) {
         override fun focusSearch(focused: View?, direction: Int): View? {
             val next = super.focusSearch(focused, direction)
-            if (focused == null || next == null || next === focused) return next
+            if (focused == null || next === focused) return next
+            if (direction == View.FOCUS_LEFT && menu != null && (next == null || !contains(next) || !sameRow(focused, next))) {
+                return menu() ?: next
+            }
+            if (next == null) return null
             return when (direction) {
                 View.FOCUS_UP, View.FOCUS_DOWN -> if (contains(next)) next else focused
                 // «Вправо» с последней кнопки ряда не перескакивает на кнопку из другого ряда
@@ -115,30 +120,25 @@ class MainActivity : Activity() {
     }
 
     private fun buildLayout(): View {
-        content = Column(this)
+        content = Column(this) { navItems.firstOrNull { it.first.isSelected }?.first }
         val nav = vertical {
-            setPadding(0, 0, dp(12), 0)
-            addView(ImageView(context).apply {
-                setImageResource(R.drawable.banner)
-                adjustViewBounds = true
-                contentDescription = getString(R.string.app_name)
-                // У баннера свой фон: без скругления он выглядит случайным прямоугольником на фоне меню
-                outlineProvider = object : ViewOutlineProvider() {
-                    override fun getOutline(view: View, outline: Outline) {
-                        outline.setRoundRect(0, 0, view.width, view.height, dp(12).toFloat())
-                    }
-                }
-                clipToOutline = true
-            }, LinearLayout.LayoutParams(dp(128), WRAP).apply { bottomMargin = dp(8) })
-            turboBadge = chip().apply { compoundDrawablePadding = dp(6) }.also {
-                addView(it, LinearLayout.LayoutParams(WRAP, WRAP).apply { bottomMargin = dp(16) })
-            }
+            setPadding(0, dp(6), dp(14), dp(6))
+            addView(horizontal {
+                addView(ImageView(context).apply { setImageResource(R.drawable.ic_glide) }, lp(dp(40), dp(40)))
+                addView(text(getString(R.string.app_name), 24f, bold = true), lp(WRAP).apply { leftMargin = dp(9) })
+            }, lp().apply { leftMargin = dp(9); bottomMargin = dp(23) })
             addNav(this, R.string.nav_dashboard, R.drawable.ic_home, "dashboard") { DashboardScreen(this@MainActivity) }
             addNav(this, R.string.nav_clean, R.drawable.ic_clean, "clean") { CleanScreen(this@MainActivity) }
             addNav(this, R.string.nav_apps, R.drawable.ic_apps, "apps") { DebloatScreen(this@MainActivity) }
             addNav(this, R.string.nav_home, R.drawable.ic_tv, "home") { HomeScreen(this@MainActivity) }
+            val themes = navButton(R.string.nav_themes, R.drawable.ic_scene) { ThemesActivity.open(this@MainActivity) }
+            addView(themes, lp().apply { bottomMargin = dp(4) })
             addNav(this, R.string.nav_turbo, R.drawable.ic_bolt, "turbo") { TurboScreen(this@MainActivity) }
             addNav(this, R.string.nav_settings, R.drawable.ic_settings, "settings") { SettingsScreen(this@MainActivity) }
+            addView(View(context), lp(MATCH, 0, 1f))
+            turboBadge = chip().apply { compoundDrawablePadding = dp(5) }.also {
+                addView(it, lp(WRAP).apply { leftMargin = dp(6); topMargin = dp(12) })
+            }
         }
         // Меню в ScrollView: на ТВ с крупным масштабом интерфейса нижние пункты не обрезаются, а прокручиваются
         val navScroll = TvScrollView(this).apply {
@@ -147,33 +147,37 @@ class MainActivity : Activity() {
         }
         return LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setBackgroundColor(Palette.BG)
+            background = GradientDrawable(GradientDrawable.Orientation.TR_BL,
+                intArrayOf(0xff173743.toInt(), Palette.BG, Palette.BG_DEEP))
             // Безопасная зона overscan ~5 % (TV-OV)
             setPadding(dp(48), dp(27), dp(48), dp(27))
             addView(Column(context).apply { addView(navScroll, FrameLayout.LayoutParams(MATCH, MATCH)) },
-                LinearLayout.LayoutParams(dp(240), MATCH))
+                LinearLayout.LayoutParams(dp(200), MATCH))
             addView(content, LinearLayout.LayoutParams(0, MATCH, 1f))
         }
     }
 
     /** Пункт меню: иконка + подпись. Выбранный — подложка и циан, в фокусе — белая заливка. */
     private fun addNav(parent: LinearLayout, label: Int, iconRes: Int, key: String, factory: () -> Screen) {
-        val colors = onFocusColors(Palette.TEXT, selected = Palette.ACCENT)
-        val item = text(getString(label), Type.BODY, bold = true).apply {
+        val item = navButton(label, iconRes) { show(key) }.apply { tag = key }
+        parent.addView(item, lp().apply { bottomMargin = dp(4) })
+        navItems += item to factory
+    }
+
+    private fun navButton(label: Int, iconRes: Int, action: () -> Unit): TextView {
+        val colors = onFocusColors(Palette.TEXT_DIM, selected = Palette.ACCENT)
+        return text(getString(label), 17f, bold = true).apply {
             isFocusable = true
             isClickable = true
             gravity = Gravity.CENTER_VERTICAL
-            minHeight = dp(52)
-            setPadding(dp(16), dp(8), dp(16), dp(8))
+            minHeight = dp(46)
+            setPadding(dp(15), dp(7), dp(8), dp(7))
             setTextColor(colors)
-            background = focusBackground(context, Color.TRANSPARENT, radiusDp = 14)
-            setCompoundDrawables(icon(iconRes, colors).apply { setBounds(0, 0, dp(24), dp(24)) }, null, null, null)
-            compoundDrawablePadding = dp(16)
-            setOnClickListener { show(key) }
-            tag = key
+            background = focusBackground(context, Color.TRANSPARENT, radiusDp = 16, selected = 0x2072ead2)
+            setCompoundDrawables(icon(iconRes, colors).apply { setBounds(0, 0, dp(22), dp(22)) }, null, null, null)
+            compoundDrawablePadding = dp(12)
+            setOnClickListener { action() }
         }
-        parent.addView(item, lp().apply { bottomMargin = dp(4) })
-        navItems += item to factory
     }
 
     fun show(key: String) {

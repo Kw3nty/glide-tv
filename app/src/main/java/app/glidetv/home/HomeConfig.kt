@@ -4,12 +4,12 @@ import android.content.Context
 import android.content.SharedPreferences
 
 /** Раскладка главного экрана: чем пресеты отличаются по-настоящему, а не только цветом. */
-enum class HomeLayout { GRID, SHELF, LIST, TILES, ROWS }
+enum class HomeLayout { GLIDE, GRID, SHELF, LIST, TILES, ROWS }
 
 /** Как выглядит ряд избранного. */
 enum class DockStyle { BAND, NONE, GLASS }
 
-/** Фон главного экрана. Все фоны рисуются кодом: без картинок в APK, без сети. */
+/** Однотонные и градиентные фоны, доступные без сети. */
 enum class HomeBackground(val key: String) {
     NAVY("navy"), BLACK("black"), GRAPHITE("graphite"), AURORA("aurora"), SUNSET("sunset"), OCEAN("ocean");
 
@@ -30,6 +30,8 @@ enum class HomePreset(
     val dock: DockStyle,
     val labels: Boolean,
 ) {
+    GLIDE("glide", HomeLayout.GLIDE, 6, HomeBackground.AURORA, DockStyle.GLASS, false),
+
     /** Полоса избранного и сетка под ней. */
     DOCK("dock", HomeLayout.GRID, 5, HomeBackground.NAVY, DockStyle.BAND, true),
 
@@ -74,7 +76,15 @@ class HomeConfig(context: Context) : HomeStore {
         editor.apply()
     }
 
-    val preset: HomePreset get() = HomePreset.of(sp.getString(K_PRESET, null)) ?: HomePreset.DOCK
+    init {
+        // Раньше «Док» мог работать без явного выбора пресета. Сохраняем этот вид при обновлении.
+        if (!sp.contains(K_PRESET)) {
+            val initial = if (sp.all.isEmpty()) HomePreset.GLIDE else HomePreset.DOCK
+            sp.edit().putString(K_PRESET, initial.key).apply()
+        }
+    }
+
+    val preset: HomePreset get() = HomePreset.of(sp.getString(K_PRESET, null)) ?: HomePreset.GLIDE
 
     /** Выбрать пресет: колонки, фон и подписи возвращаются к его значениям. Избранное не трогаем. */
     fun applyPreset(preset: HomePreset) = change {
@@ -99,7 +109,7 @@ class HomeConfig(context: Context) : HomeStore {
         get() = sp.getBoolean(K_CLOCK, true)
         set(v) = change { it.putBoolean(K_CLOCK, v) }
 
-    /** Строка «Продолжить просмотр» в «Кино». Единственное, ради чего главный экран ходит в сеть (обложки). */
+    /** Строка «Продолжить просмотр» в «Кино». */
     var watchNext: Boolean
         get() = sp.getBoolean(K_WATCH, true)
         set(v) = change { it.putBoolean(K_WATCH, v) }
@@ -113,6 +123,73 @@ class HomeConfig(context: Context) : HomeStore {
     var hidden: Set<String>
         get() = split(sp.getString(K_HIDDEN, "")).toSet()
         set(v) = change { it.putString(K_HIDDEN, v.joinToString(SEP)) }
+
+    // Настройки Glide Home не затрагивают оформление классических раскладок.
+    private fun option(key: String, default: Int) = object : kotlin.properties.ReadWriteProperty<HomeConfig, Int> {
+        override fun getValue(thisRef: HomeConfig, property: kotlin.reflect.KProperty<*>) = sp.getInt(key, default)
+        override fun setValue(thisRef: HomeConfig, property: kotlin.reflect.KProperty<*>, value: Int) =
+            change { it.putInt(key, value) }
+    }
+
+    var scene by option("scene", 0) // 0 — встроенный пейзаж, 1..N — HD, -1 — градиент
+    var rotationMinutes by option("rotation", 15)
+    var dim by option("dim", 10)
+    var tint by option("tint", 0)
+    var glass by option("opacity", 45)
+    var clockSize by option("clock_size", 100)
+    var iconSize by option("icon_size", 62)
+    var idleMinutes by option("idle", 5)
+
+    private fun toggle(key: String, default: Boolean) = object : kotlin.properties.ReadWriteProperty<HomeConfig, Boolean> {
+        override fun getValue(thisRef: HomeConfig, property: kotlin.reflect.KProperty<*>) = sp.getBoolean(key, default)
+        override fun setValue(thisRef: HomeConfig, property: kotlin.reflect.KProperty<*>, value: Boolean) =
+            change { it.putBoolean(key, value) }
+    }
+
+    var motion by toggle("motion", true)
+    var leftClock by toggle("left_clock", true)
+    var greeting by toggle("greeting", true)
+    var weather by toggle("weather", true)
+    var storage by toggle("storage", false)
+    var ram by toggle("ram", true)
+    var recent by toggle("recent", true)
+    fun recentApp(slot: RecentSlot): String? = sp.getString("recent_${slot.name}", null)
+    fun setRecentApp(slot: RecentSlot, pkg: String?) = change { it.putString("recent_${slot.name}", pkg) }
+    var saverClock by toggle("saver_clock", true)
+    val video get() = sp.getBoolean("video", false)
+    var videoWallpaper by toggle("video_wallpaper", false)
+    val saverScene get() = sp.getInt("saver_scene", 0)
+    val wallpaperScene get() = sp.getInt("wallpaper_scene", 0)
+    val videoUri get() = sp.getString("video_uri", "").orEmpty()
+    val customGif get() = sp.getBoolean("custom_gif", false)
+
+    // Нулевой id обоев сохраняет прежний режим: на фоне воспроизводится выбранная заставка.
+    // Сохраняем сведения об авторе вместе с выбором, даже если эта страница исчезнет из выдачи.
+    internal fun savedScenes() = listOfNotNull(
+        Scene.decode(sp.getString("saver_info", null), saverScene),
+        Scene.decode(sp.getString("wallpaper_info", null), wallpaperScene),
+    ).distinctBy { it.id }
+
+    internal fun useWallpaper(scene: Scene?) = change {
+        it.putInt("wallpaper_scene", scene?.id ?: 0).putString("wallpaper_info", scene?.encode()).putBoolean("video_wallpaper", true)
+    }
+    internal fun useSaver(scene: Scene) = change {
+        it.putInt("saver_scene", scene.id).putString("saver_info", scene.encode()).putBoolean("video", true)
+    }
+    fun useSlides() = change { it.putInt("saver_scene", 0).remove("saver_info").putBoolean("video", false) }
+    fun useFile(uri: String, gif: Boolean = false) = change {
+        it.putString("video_uri", uri).putBoolean("custom_gif", gif).putInt("saver_scene", 0).remove("saver_info").putBoolean("video", true)
+    }
+
+    var city: Place?
+        get() = Place.decode(sp.getString("city", null))
+        set(value) = change { it.putString("city", value?.encode()).putBoolean("weather", true) }
+
+    /** Автоматическая смена кадра не должна пересобирать док и сбрасывать фокус. */
+    fun rememberScene(index: Int, now: Long) {
+        sp.edit().putInt("scene", index).putLong("scene_time", now).apply()
+    }
+    val sceneTime: Long get() = sp.getLong("scene_time", 0)
 
     /** Компонент «пакет/класс», который отвечал на кнопку Home до Glide TV. Пусто — ещё не меняли. */
     override var previousHome: String
