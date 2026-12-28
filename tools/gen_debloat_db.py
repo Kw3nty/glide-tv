@@ -10,10 +10,11 @@ https://github.com/Gathin23/cleanyourtv): examples/<модель>/debloat.txt + 
     com.vendor.pkg            # заметка      -> пакет отключён на этой модели (active)
     # com.vendor.pkg          # заметка      -> оставлен по выбору владельца (commented)
 """
+import argparse
+import hashlib
 import json
 import re
 import subprocess
-import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -39,23 +40,32 @@ def tokens(text: str) -> set[str]:
     return out
 
 
-def main(repo: Path, out: Path) -> None:
+PROJECT = Path(__file__).resolve().parents[1]
+ASSETS = PROJECT / 'app/src/main/assets'
+
+
+def main(repo: Path, out: Path, feed: bool = False) -> None:
+    license_file = repo / 'LICENSE'
+    expected = (ASSETS / 'licenses/CleanYourTV-LICENSE.txt').read_text(encoding='utf-8').strip()
+    if license_file.is_symlink() or license_file.read_text(encoding='utf-8').strip() != expected:
+        raise ValueError('CleanYourTV license changed; review before publishing')
     examples = repo / "examples"
+    if examples.is_symlink():
+        raise ValueError('Expected a directory of examples')
     profiles = []
     stats: dict[str, Counter] = defaultdict(Counter)
     notes: dict[str, Counter] = defaultdict(Counter)
 
     for folder in sorted(p for p in examples.iterdir() if p.is_dir()):
         lst = folder / "debloat.txt"
+        if folder.is_symlink() or lst.is_symlink() or (folder / 'tv.json').is_symlink():
+            raise ValueError('Unexpected symlink in examples')
         if not lst.exists():
             continue
         meta = {}
-        if (folder / "tv.json").exists():
-            try:
-                meta = json.loads((folder / "tv.json").read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                meta = {}
-        lines = lst.read_text(encoding="utf-8", errors="replace").splitlines()
+        if (folder / 'tv.json').exists():
+            meta = json.loads((folder / 'tv.json').read_text(encoding='utf-8'))
+        lines = lst.read_text(encoding='utf-8').splitlines()
         header = lines[0] if lines else ""
         pkgs = []
         seen = set()
@@ -80,6 +90,9 @@ def main(repo: Path, out: Path) -> None:
             continue
         keys = tokens(meta.get("tv", "")) | tokens(header)
         brand = meta.get("brand") or folder.name.split("-")[0]
+        if (len(pkgs) > 1500 or len(keys) > 100 or any(len(pkg) > 255 for pkg in seen)
+                or not 1 <= len(meta.get('tv', folder.name)) <= 512):
+            raise ValueError('Unexpected profile size; review before publishing')
         profiles.append({
             "id": folder.name,
             "title": meta.get("tv", folder.name),
@@ -93,24 +106,39 @@ def main(repo: Path, out: Path) -> None:
         pkg: {"a": c["a"], "c": c["c"], "n": (notes[pkg].most_common(1)[0][0] if notes[pkg] else "")}
         for pkg, c in stats.items()
     }
-    try:
-        rev = subprocess.check_output(["git", "-C", str(repo), "rev-parse", "--short", "HEAD"], text=True).strip()
-    except Exception:
-        rev = "unknown"
+    commit, timestamp = subprocess.check_output(
+        ['git', '-C', str(repo), 'show', '-s', '--format=%H %ct', 'HEAD'], text=True).split()
+    rev = commit[:7]
     db = {
         "source": "CleanYourTV (MIT License) https://github.com/Gathin23/cleanyourtv",
         "revision": rev,
         "profiles": profiles,
         "packages": packages,
     }
+    encoded = json.dumps(db, ensure_ascii=False, separators=(",", ":")).encode('utf-8')
+    if not 400 <= len(profiles) <= 2500 or not 1500 <= len(packages) <= 20000 or len(encoded) > 3 * 1024 * 1024:
+        raise ValueError('Unexpected dataset size; review before publishing')
+    manifest = dict(schema=1, revision=rev, timestamp=int(timestamp), profiles=len(profiles),
+                    packages=len(packages), size=len(encoded), sha256=hashlib.sha256(encoded).hexdigest())
+    metadata = out.with_name('debloat_manifest.json')
+    if feed and out.exists():
+        previous = json.loads(out.read_bytes())
+        prior = json.loads(metadata.read_bytes())
+        if previous['profiles'] == profiles and previous['packages'] == packages:
+            print('No changes to the recommendations.')
+            return
+        if int(timestamp) <= prior['timestamp'] or any(manifest[k] < prior[k] * .9 for k in ('profiles', 'packages')):
+            raise ValueError('Older or substantially smaller database; manual review required')
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(db, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    out.write_bytes(encoded)
+    metadata.write_bytes((json.dumps(manifest, separators=(',', ':')) + '\n').encode())
     print(f"{len(profiles)} профилей, {len(packages)} пакетов -> {out} ({out.stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        sys.exit("usage: gen_debloat_db.py <path-to-cleanyourtv-checkout> [out.json]")
-    repo = Path(sys.argv[1])
-    out = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).resolve().parents[1] / "app/src/main/assets/debloat_db.json"
-    main(repo, out)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('repo', type=Path)
+    parser.add_argument('out', nargs='?', type=Path, default=ASSETS / 'debloat_db.json')
+    parser.add_argument('--feed', action='store_true', help='Only publish changed recommendations')
+    args = parser.parse_args()
+    main(args.repo, args.out, args.feed)

@@ -1,0 +1,49 @@
+name: CleanYourTV database
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: cleanyourtv-data
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Read only the upstream license and model data
+        uses: actions/checkout@v5
+        with:
+          repository: Gathin23/cleanyourtv
+          ref: main
+          path: _upstream
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /LICENSE
+            /examples/*/tv.json
+            /examples/*/debloat.txt
+      - name: Publish changed recommendations on the data branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          feed="$RUNNER_TEMP/cleanyourtv"
+          if git ls-remote --exit-code --heads origin refs/heads/cleanyourtv; then
+            git fetch --depth=1 origin refs/heads/cleanyourtv
+            git worktree add --detach "$feed" FETCH_HEAD
+          else
+            git worktree add --orphan -b cleanyourtv "$feed"
+          fi
+          python3 tools/gen_debloat_db.py --feed _upstream "$feed/debloat_db.json"
+          cp app/src/main/assets/licenses/CleanYourTV-LICENSE.txt "$feed/LICENSE"
+          cd "$feed"
+          git add -- debloat_db.json debloat_manifest.json LICENSE
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh CleanYourTV recommendations'
+          git push origin HEAD:refs/heads/cleanyourtv
