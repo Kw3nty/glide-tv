@@ -97,8 +97,10 @@ internal object SceneSearch {
         }
         val search = URLEncoder.encode("intitle:${terms[cursor.term]}$type", "UTF-8")
         val offset = if (cursor.offset > 0) "&gsroffset=${cursor.offset}&continue=gsroffset%7C%7C" else ""
+        // Commons возвращает GIF со всеми кадрами даже для миниатюр.
+        val width = if (kind == MediaKind.GIF) 120 else 330
         val response = Commons.query("&generator=search&gsrnamespace=6&gsrsearch=$search&gsrlimit=$PAGE" +
-            "&viurlwidth=330&viprop=url%7Csize%7Cmime%7Cderivatives%7Cextmetadata" +
+            "&viurlwidth=$width&viprop=url%7Csize%7Cmime%7Cderivatives%7Cextmetadata" +
             "&viextmetadatafilter=Artist%7CAttribution%7CLicenseShortName%7CLicenseUrl%7CRestrictions%7CCategories$offset", 768 * 1024)
         currentCoroutineContext().ensureActive()
         val pages = response.optJSONObject("query")?.optJSONArray("pages") ?: JSONArray()

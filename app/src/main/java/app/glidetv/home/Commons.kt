@@ -148,9 +148,10 @@ internal object Commons {
         }
         val dir = File(ctx.cacheDir, "scene-covers").apply { mkdirs() }
         val file = File(dir, scene.id.toString())
-        val limit = 384 * 1024
+        val limit = if (scene.kind == MediaKind.GIF) 768 * 1024 else 384 * 1024
         val cached = file.isFile && file.length() in 1L..limit.toLong()
-        val bytes = if (cached) file.readBytes() else request(mediaUrl(scene.thumbnail), limit) { conn ->
+        val thumb = if (scene.kind == MediaKind.GIF) scene.thumbnail.replace("/330px-", "/120px-") else scene.thumbnail
+        val bytes = if (cached) file.readBytes() else request(mediaUrl(thumb), limit) { conn ->
             conn.inputStream.use { readBounded(it, limit) }
         }
         currentCoroutineContext().ensureActive()
