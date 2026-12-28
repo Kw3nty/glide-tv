@@ -21,6 +21,8 @@ import app.glidetv.R
 import app.glidetv.home.Commons
 import app.glidetv.home.HomePreset
 import app.glidetv.home.MediaKind
+import app.glidetv.home.Pixabay
+import app.glidetv.home.Provider
 import app.glidetv.home.Scene
 import app.glidetv.home.SceneSearch
 import app.glidetv.ui.widgets.*
@@ -58,6 +60,14 @@ class ThemesActivity : Activity() {
     private lateinit var grid: LinearLayout
     private lateinit var credit: TextView
     private lateinit var types: TextView
+    private lateinit var source: TextView
+    private val sourceDialog by lazy { VideoSources(this, jobs, config, { group }) {
+        search?.cancel()
+        feeds.clear()
+        useLibrary = false
+        filter = MediaKind.VIDEO
+        showSelection()
+    } }
     private lateinit var previousPage: TextView
     private lateinit var more: TextView
     private var player: GlideSaver? = null
@@ -84,7 +94,18 @@ class ThemesActivity : Activity() {
                 intArrayOf(0xff173743.toInt(), Palette.BG, Palette.BG_DEEP))
             addSpaced(horizontal {
                 addView(text(getString(R.string.nav_themes), Type.TITLE, bold = true), lp(0, WRAP, 1f))
-                addView(text(getString(R.string.theme_help), 15f, Palette.TEXT_DIM))
+                addSpaced(text(getString(R.string.theme_help), 14f, Palette.TEXT_DIM), 18)
+                source = actionButton("", iconRes = R.drawable.ic_scene) { sourceDialog.show() }
+                    .apply {
+                        textSize = 15f; minHeight = dp(40)
+                        setOnKeyListener { _, code, event ->
+                            if (code != KeyEvent.KEYCODE_DPAD_DOWN) false else {
+                                if (event.action == KeyEvent.ACTION_DOWN) tabs[group]?.requestFocus()
+                                true
+                            }
+                        }
+                    }
+                addView(source, lp(WRAP, dp(41)))
             }, 12)
             addSpaced(horizontal {
                 groups.entries.forEachIndexed { i, (key, title) ->
@@ -147,7 +168,14 @@ class ThemesActivity : Activity() {
     private fun fallback(): List<Scene> {
         val starter = scenes.filter { it.group == group }
         if (useLibrary) return starter
-        return (config.savedScenes().filter { it.group == group } + starter).distinctBy { it.id }.take(6)
+        return (config.savedScenes().filter { it.group == group } + starter).distinctBy { it.id }.filter {
+            when (filter) {
+                MediaKind.VIDEO -> it.kind == filter && it.provider == videoProvider
+                MediaKind.PHOTO -> it.provider == Provider.WALLHAVEN
+                MediaKind.GIF -> it.kind == filter
+                null -> it.provider == Provider.WALLHAVEN || it.provider == videoProvider && it.kind == MediaKind.VIDEO
+            }
+        }.take(6)
     }
 
     private fun showSelection() {
@@ -182,9 +210,16 @@ class ThemesActivity : Activity() {
         search = jobs.launch {
             try {
                 if (automatic) delay(400) // Быстрое перелистывание вкладок не запускает поиск по каждой из них.
-                current.load(key, kind)
-                searchStatus = if (current.pages.size > count) null else
-                    if (current.canLoadMore) R.string.theme_search_empty else R.string.theme_search_end
+                val usePixabay = config.pixabay
+                current.load(key, kind) { topic, format, cursor ->
+                    SceneSearch.fetch(applicationContext, topic, format, cursor, usePixabay)
+                }
+                searchStatus = when {
+                    current.partialError is Pixabay.KeyRejected -> R.string.pixa_rejected
+                    current.pages.size > count -> null
+                    current.canLoadMore -> R.string.theme_search_empty
+                    else -> R.string.theme_search_end
+                }
                 if (player == null && current.pages.size > count) {
                     libraryMode = false
                     render(current.pages[current.index])
@@ -193,6 +228,8 @@ class ThemesActivity : Activity() {
                 throw e
             } catch (_: Commons.Busy) {
                 searchStatus = R.string.theme_search_busy
+            } catch (_: Pixabay.KeyRejected) {
+                searchStatus = R.string.pixa_rejected
             } catch (_: Exception) {
                 searchStatus = R.string.theme_search_error
             }
@@ -200,10 +237,13 @@ class ThemesActivity : Activity() {
         }
     }
 
+    private val videoProvider get() = if (config.pixabay) Provider.PIXABAY else Provider.COMMONS
+
     private fun filters() {
         val saved = config.savedScenes().filter { it.group == group }
-        val options = listOf(R.string.theme_all_formats, R.string.theme_photo, R.string.theme_video,
-            R.string.theme_gif, R.string.theme_starter).map(::getString) + saved.map { "✓  ${it.title}" }
+        val options = listOf(getString(R.string.theme_all_formats), "${getString(R.string.theme_photo)} · Wallhaven",
+            "${getString(R.string.theme_video)} · ${videoProvider.label}", "GIF · Wikimedia Commons",
+            getString(R.string.theme_starter)) + saved.map { "✓  ${it.title}" }
         val kinds = arrayOf(null, MediaKind.PHOTO, MediaKind.VIDEO, MediaKind.GIF)
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(R.string.theme_search_filters)
@@ -221,12 +261,30 @@ class ThemesActivity : Activity() {
     }
 
     private fun render(entries: List<Scene>) {
+        val gridFocused = grid.hasFocus()
         val focus = focusedScene?.takeIf { cards[it]?.hasFocus() == true }
         val key = group
         drawingGrid = true
         grid.removeAllViews()
         cards.clear()
         focusedScene = null
+        if (entries.isEmpty()) {
+            covers?.cancel()
+            val starter = actionButton(getString(R.string.theme_starter), iconRes = R.drawable.ic_scene) {
+                useLibrary = true
+                showSelection()
+                cards.values.firstOrNull()?.requestFocus()
+            }
+            grid.addView(vertical {
+                gravity = Gravity.CENTER
+                addSpaced(context.text(getString(R.string.theme_empty_hint), 17f, Palette.TEXT_DIM).apply { gravity = Gravity.CENTER }, 16)
+                addView(starter, lp(WRAP, WRAP))
+            }, lp(MATCH, MATCH))
+            if (gridFocused) starter.requestFocus()
+            drawingGrid = false
+            refresh()
+            return
+        }
         List(6) { entries.getOrNull(it) }.chunked(3).forEachIndexed { row, items ->
             grid.addSpaced(horizontal {
                 items.forEachIndexed cell@{ col, scene ->
@@ -235,12 +293,12 @@ class ThemesActivity : Activity() {
                         addSpaced(View(context), if (col == 2) 0 else 15, params)
                         return@cell
                     }
-                    val badge = getString(when (scene.kind) {
+                    val badge = if (scene.provider == Provider.PIXABAY) "Pixabay · MP4" else getString(when (scene.kind) {
                         MediaKind.VIDEO -> R.string.theme_video
                         MediaKind.GIF -> R.string.theme_gif
                         MediaKind.PHOTO -> if (scene.snow) R.string.theme_snow else R.string.theme_photo
                     })
-                    val tile = Poster(context, scene.title, badge = badge).apply {
+                    val tile = Poster(context, scene.caption(), badge = badge).apply {
                         val scale = onFocusChangeListener
                         setOnFocusChangeListener { v, has ->
                             scale?.onFocusChange(v, has)
@@ -268,7 +326,7 @@ class ThemesActivity : Activity() {
                 }
             }, if (row == 0) 14 else 0, lp(MATCH, 0, 1f))
         }
-        if (focus != null) (cards.entries.firstOrNull { it.key.id == focus.id }?.value ?: cards.values.firstOrNull())?.requestFocus()
+        if (gridFocused) (cards.entries.firstOrNull { it.key.id == focus?.id }?.value ?: cards.values.firstOrNull())?.requestFocus()
         drawingGrid = false
         refresh()
         covers?.cancel()
@@ -290,19 +348,27 @@ class ThemesActivity : Activity() {
     }
 
     private fun refresh() {
+        source.text = "${getString(R.string.theme_video)} · ${if (config.pixabay) "Pixabay" else "Wikimedia"}  ▾"
         val saver = config.saverScene
-        val wall = if (!config.videoWallpaper) 0 else config.wallpaperScene.takeIf { it > 0 } ?: saver
+        val wall = if (!config.videoWallpaper) null else config.wallpaperScene ?: saver
         cards.forEach { (scene, tile) -> tile.mark(scene.id == saver || scene.id == wall) }
         val item = focusedScene?.takeIf { cards[it]?.hasFocus() == true }
+        val provider = item?.provider?.label ?: when (filter) {
+            MediaKind.PHOTO -> "Wallhaven"
+            MediaKind.VIDEO -> videoProvider.label
+            MediaKind.GIF -> Provider.COMMONS.label
+            null -> "Wallhaven + ${if (config.pixabay) "Pixabay" else "Wikimedia"}"
+        }
         val indicator = when {
             searchStatus != null -> getString(searchStatus!!)
             libraryMode -> getString(R.string.theme_starter)
-            else -> getString(R.string.theme_search_page, feed.index + 1)
+            else -> getString(R.string.theme_search_page, provider, feed.index + 1)
         }
         credit.text = if (item == null || searchStatus != null) indicator else buildString {
             if (item.id == saver) append(getString(R.string.gh_saver)).append("  ·  ")
             if (item.id == wall) append(getString(R.string.gh_wallpaper)).append("  ·  ")
-            append(indicator).append("  ·  ${item.license}")
+            append(indicator)
+            if (item.provider == Provider.COMMONS) append("  ·  ${item.license}")
             if (item.artist.isNotBlank()) append("  ·  ${item.artist}")
         }
         previousPage.visibility = if (!libraryMode && feed.index > 0) View.VISIBLE else View.GONE
@@ -314,10 +380,14 @@ class ThemesActivity : Activity() {
     private fun details(scene: Scene) {
         AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(scene.title)
-            .setMessage("${scene.original}\n${scene.artist}\n\nWikimedia Commons\n${scene.source}\n${scene.license}\n${scene.terms}\n\n" +
+            .setMessage("${scene.original}\n${scene.artist}\n\n${scene.provider.label}\n${scene.source}\n" +
+                (if (scene.provider == Provider.WALLHAVEN) getString(R.string.wallhaven_rights) else scene.license) + "\n${scene.terms}\n\n" +
                 getString(R.string.theme_credits))
             .setPositiveButton(android.R.string.ok, null).show()
     }
+
+    private fun Scene.caption(): String = if (provider == Provider.WALLHAVEN)
+        "${getString(groups.getValue(this.group))}  ·  ${title.substringBefore("  ·")}" else title
 
     private fun settings() {
         val minutes = intArrayOf(0, 1, 2, 5, 10, 15, 30)
@@ -392,7 +462,7 @@ class ThemesActivity : Activity() {
             setPadding(dp(48), dp(50), dp(48), dp(30))
             background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(Color.TRANSPARENT, 0xc909111c.toInt(), 0xea09111c.toInt()))
-            addSpaced(text(scene.title, Type.TITLE, Color.WHITE, true).apply {
+            addSpaced(text(scene.caption(), Type.TITLE, Color.WHITE, true).apply {
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
             }, 12)
@@ -441,6 +511,7 @@ class ThemesActivity : Activity() {
     }
 
     override fun onPause() {
+        sourceDialog.close()
         endPreview()
         super.onPause()
     }

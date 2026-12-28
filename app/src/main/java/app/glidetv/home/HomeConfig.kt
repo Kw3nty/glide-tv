@@ -158,12 +158,17 @@ class HomeConfig(context: Context) : HomeStore {
     var saverClock by toggle("saver_clock", true)
     val video get() = sp.getBoolean("video", false)
     var videoWallpaper by toggle("video_wallpaper", false)
-    val saverScene get() = sp.getInt("saver_scene", 0)
-    val wallpaperScene get() = sp.getInt("wallpaper_scene", 0)
+    var pixabay by toggle("pixabay_videos", false)
+    // v0.4.0 сохраняла числовой pageid Commons; отсутствие выбора обозначалось нулём.
+    private fun mediaId(key: String): String? = try {
+        sp.getString(key, null)
+    } catch (_: ClassCastException) { sp.getInt(key, 0).takeIf { it > 0 }?.toString() }
+    val saverScene get() = mediaId("saver_scene")
+    val wallpaperScene get() = mediaId("wallpaper_scene")
     val videoUri get() = sp.getString("video_uri", "").orEmpty()
     val customGif get() = sp.getBoolean("custom_gif", false)
 
-    // Нулевой id обоев сохраняет прежний режим: на фоне воспроизводится выбранная заставка.
+    // Без отдельного id обоев на фоне воспроизводится выбранная заставка.
     // Сохраняем сведения об авторе вместе с выбором, даже если эта страница исчезнет из выдачи.
     internal fun savedScenes() = listOfNotNull(
         Scene.decode(sp.getString("saver_info", null), saverScene),
@@ -171,14 +176,14 @@ class HomeConfig(context: Context) : HomeStore {
     ).distinctBy { it.id }
 
     internal fun useWallpaper(scene: Scene?) = change {
-        it.putInt("wallpaper_scene", scene?.id ?: 0).putString("wallpaper_info", scene?.encode()).putBoolean("video_wallpaper", true)
+        it.putString("wallpaper_scene", scene?.id).putString("wallpaper_info", scene?.encode()).putBoolean("video_wallpaper", true)
     }
     internal fun useSaver(scene: Scene) = change {
-        it.putInt("saver_scene", scene.id).putString("saver_info", scene.encode()).putBoolean("video", true)
+        it.putString("saver_scene", scene.id).putString("saver_info", scene.encode()).putBoolean("video", true)
     }
-    fun useSlides() = change { it.putInt("saver_scene", 0).remove("saver_info").putBoolean("video", false) }
+    fun useSlides() = change { it.remove("saver_scene").remove("saver_info").putBoolean("video", false) }
     fun useFile(uri: String, gif: Boolean = false) = change {
-        it.putString("video_uri", uri).putBoolean("custom_gif", gif).putInt("saver_scene", 0).remove("saver_info").putBoolean("video", true)
+        it.putString("video_uri", uri).putBoolean("custom_gif", gif).remove("saver_scene").remove("saver_info").putBoolean("video", true)
     }
 
     var city: Place?

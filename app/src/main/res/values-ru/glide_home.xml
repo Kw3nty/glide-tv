@@ -14,7 +14,7 @@
     <string name="gh_need_turbo">На Android 14 и новее для очистки RAM включите «Турбо» в Glide TV.</string>
     <string name="gh_storage">Свободное место</string>
     <string name="gh_wallpaper">Живые обои</string>
-    <string name="gh_photos_note">Пейзажи Full HD с Unsplash. Для смены фото нужен интернет. В кеше до 5 фото (10 МБ).</string>
+    <string name="gh_photos_note">Пейзажи Wallhaven · Full HD, 16:9. Для новых фото нужен интернет. Выбор по темам — в «Заставках».</string>
     <string name="gh_next">Следующее фото</string>
     <string name="gh_rotate">Смена фото</string>
     <string name="gh_motion">Движение фото</string>

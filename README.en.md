@@ -19,6 +19,8 @@ Built for the remote. Glide Home and in-app updates come in a single APK.
 
 ## What's new in 0.4.0
 
+> **Test build after 0.4.0:** photos and rotating landscapes now come from Wallhaven. Choose Wikimedia Commons or Pixabay for video. The published 0.4.0 APK predates these changes.
+
 **Glide Home** adds a favorites dock, playback shortcuts, and live wallpapers. **Screen savers** searches Wikimedia Commons by theme, with filters for photos, videos, and GIFs. The redesigned **Home** shows memory and storage and gives you quick access to the gallery and eight launcher layouts.
 
 | Dashboard | TV home screen layouts |
@@ -59,12 +61,12 @@ On Android TV 8+, grant access to TV listings. Glide TV reads playback progress 
 
 ### Wallpaper and weather
 
-- A mountain photo, six solid and gradient backgrounds, and a Northern Lights video work offline. Glide Home can also rotate through 20 Full HD landscapes from Unsplash. By default the image changes every 15 minutes, with up to five photos of 2 MiB each cached.
+- A mountain photo, six solid and gradient backgrounds, and a Northern Lights video work offline. Glide Home loads Wallhaven landscapes one at a time, every 15 minutes by default. Use **Live wallpaper → Next photo** to change the image manually.
 - Pick a city from the top toolbar. City search sends the name to Open-Meteo's geocoding service, which uses GeoNames data. Forecasts use the selected city's coordinates. No device location permission is needed. Weather refreshes every 30 minutes. An ≈ marks cached data up to six hours old when the connection drops.
 
 ## Screen savers
 
-Open **Screen savers** and pause on a tab: **Firelight**, **New Year**, **Space**, **Night sky**, **Sea**, or **Mountains**. Glide TV searches Wikimedia Commons for that theme and loads thumbnails. The results and their order can change. No account or API key is needed.
+Open **Screen savers** and pause on a tab: **Firelight**, **New Year**, **Space**, **Night sky**, **Sea**, or **Mountains**. Glide TV searches [Wallhaven](https://wallhaven.cc/help/api) for photos and [Wikimedia Commons](https://commons.wikimedia.org/) for videos by default. Both work without a key. Results and their order can change. GIFs have a separate Wikimedia Commons filter.
 
 | Firelight search | Space search |
 |:---:|:---:|
@@ -72,18 +74,28 @@ Open **Screen savers** and pause on a tab: **Firelight**, **New Year**, **Space*
 | **Format filters** | **Preview** |
 | ![Filters for photos, videos, GIFs, and the starter collection](docs/screenshots/themes-filter-en.jpg) | ![Preview with full screen, wallpaper, and screen saver actions](docs/screenshots/themes-preview-en.jpg) |
 
-1. Use **Collection** to choose all formats, photos, videos, GIFs, or the starter collection. **More** loads the next page; **Previous** takes you back. Each page shows up to six cards. Search uses the selected theme.
+1. Use **Collection** to browse photos and videos together or choose photos, videos, GIFs, or the starter collection. **More** loads the next page; **Previous** takes you back. Each page shows up to six cards. Search uses the selected theme.
 2. Press **OK** to download and preview a file. Choose **Full screen**, **Set screen saver**, or **Set wallpaper**. Wallpaper and screen saver are separate settings. To reopen a saved search result, look for a checkmark in the theme's **Collection** menu. Hold **OK** on a card to see the creator, source, and license.
 3. Use **Settings** at the bottom to adjust the Glide Home idle timer and clock. The first remote button press dismisses the screen saver. For use elsewhere, select **Glide Home** in the TV's system screen saver settings if supported. The TV controls that timer.
+
+### Connect Pixabay
+
+<img src="docs/screenshots/video-source-en.png" width="500" alt="Video source: Wikimedia Commons without a key or Pixabay with a personal API key">
+
+1. From a theme tab press **Up → Video · Wikimedia → Pixabay**. Connect your phone to the same home network as the TV and scan the QR code. Keep the dialog open on the TV.
+2. On your phone, follow the link to the [Pixabay API page](https://pixabay.com/api/docs/#api_search_videos), sign in and copy your personal key. Return to the form, paste the key and tap **Send to TV**.
+3. Confirm on the TV. Glide TV checks the key by searching the current theme and opens the videos. You can also choose **Enter with remote**. Replace or remove the key under **Video · Pixabay**. Removing it switches search back to Wikimedia and keeps your chosen wallpaper and screen saver.
+
+The QR code works once for up to five minutes. The TV serves the form over local HTTP. The browser encrypts the key before sending it. Use a trusted home network, or use the remote on shared networks. The TV protects the key with Android Keystore and excludes it from backups. Glide TV sends it to Pixabay over HTTPS for searches and caches the public search results for 24 hours without the key.
 
 **Your own files:** open **Sliders → Screen saver** in Glide Home and pick a video (MP4/H.264 recommended) or a GIF up to 12 MiB. If your TV has no file picker, Glide TV asks for access to that media type and lists up to 100 recent files. Videos play muted. To use the same clip behind the dock, turn on **Live wallpaper → Use saver as wallpaper**. The landscape slideshow advances every 30 seconds.
 
 <details>
 <summary>Internet, cache, and search limits</summary>
 
-The APK includes thumbnails for [36 starter cards](app/src/main/assets/scenes/index.json). They are available while search loads or if it fails. Full-size Wikimedia media, including the starter files, needs internet for the first download. Results are automatic, titles may appear in other languages, and some themes may have few usable GIFs or videos.
+The APK includes thumbnails for [36 starter cards](app/src/main/assets/scenes/index.json) from Wikimedia. If search is unavailable, open **Collection → Starter collection**. Full-size media needs internet for the first download. Titles may appear in other languages, and some themes may have few usable GIFs or videos.
 
-Photos download at up to 1920 pixels wide and WebM videos at up to 1080p and 24 MiB. WebM/VP9 playback depends on the TV. The media cache holds up to six files and 72 MiB. The thumbnail cache holds up to 48 files and 5 MiB. Android can clear its caches. If a saved screen saver cannot be loaded, Glide TV falls back to landscapes.
+Wallhaven uses SFW, General, 16:9 JPEG/PNG images from Full HD up to 6 MiB, resized to at most 1920 pixels wide. Video search uses Wikimedia WebM or Pixabay MP4 with SafeSearch, up to 1080p and 24 MiB. WebM/VP9 playback depends on the TV. The shared media cache holds up to six files and 72 MiB. The thumbnail cache holds up to 48 files and 5 MiB. Android can clear its caches. If a saved screen saver cannot be loaded, Glide TV falls back to landscapes.
 
 </details>
 

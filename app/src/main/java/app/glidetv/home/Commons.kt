@@ -18,28 +18,45 @@ internal enum class MediaKind(val maxBytes: Int) {
     PHOTO(6 * 1024 * 1024), GIF(12 * 1024 * 1024), VIDEO(24 * 1024 * 1024),
 }
 
-/** У встроенной подборки миниатюра в assets, у результатов поиска — на Commons. */
+internal enum class Provider(val label: String) {
+    COMMONS("Wikimedia Commons"), WALLHAVEN("Wallhaven"), PIXABAY("Pixabay")
+}
+
+/** Числовые id Commons остаются именами старых файлов; другим источникам выделены префиксы. */
 internal data class Scene(
-    val id: Int, val group: String, val kind: MediaKind, val snow: Boolean,
+    val id: String, val group: String, val kind: MediaKind, val snow: Boolean,
     val title: String, val original: String, val artist: String, val license: String, val terms: String,
-    val thumbnail: String = "",
+    val thumbnail: String = "", val media: String = "",
 ) {
-    val source get() = "https://commons.wikimedia.org/?curid=$id"
+    val provider = when {
+        commonsId.matches(id) -> Provider.COMMONS
+        wallId.matches(id) && kind == MediaKind.PHOTO -> Provider.WALLHAVEN
+        videoId.matches(id) && kind == MediaKind.VIDEO -> Provider.PIXABAY
+        else -> throw IllegalArgumentException("Invalid media ID")
+    }
+    val source get() = when (provider) {
+        Provider.COMMONS -> "https://commons.wikimedia.org/?curid=$id"
+        Provider.WALLHAVEN -> "https://wallhaven.cc/w/${id.drop(2)}"
+        Provider.PIXABAY -> "https://pixabay.com/videos/id-${id.drop(2)}/"
+    }
 
     fun encode(): String? = if (thumbnail.isEmpty()) null else JSONObject().apply {
         put("id", id); put("group", group); put("kind", kind.name); put("snow", snow)
         put("title", title); put("original", original); put("artist", artist)
-        put("license", license); put("terms", terms); put("thumbnail", thumbnail)
+        put("license", license); put("terms", terms); put("thumbnail", thumbnail); put("media", media)
     }.toString()
 
     companion object {
-        private fun from(obj: JSONObject, title: String) = Scene(obj.getInt("id"), obj.getString("group"),
+        private val commonsId = Regex("[1-9][0-9]{0,9}")
+        private val wallId = Regex("w_[a-z0-9]{6}")
+        private val videoId = Regex("p_[1-9][0-9]{0,11}")
+        private fun from(obj: JSONObject, title: String) = Scene(obj.get("id").toString(), obj.getString("group"),
             MediaKind.valueOf(obj.getString("kind")), obj.optBoolean("snow"), obj.getString(title),
             obj.getString("original"), obj.getString("artist"), obj.getString("license"), obj.getString("terms"),
-            obj.optString("thumbnail"))
+            obj.optString("thumbnail"), obj.optString("media"))
 
-        fun decode(raw: String?, id: Int): Scene? = raw?.let {
-            runCatching { from(JSONObject(it), "title") }.getOrNull()?.takeIf { scene -> scene.id == id && id > 0 }
+        fun decode(raw: String?, id: String?): Scene? = raw?.let {
+            runCatching { from(JSONObject(it), "title") }.getOrNull()?.takeIf { scene -> scene.id == id }
         }
 
         @Suppress("DEPRECATION")
@@ -83,19 +100,23 @@ internal object Commons {
             conn.connectTimeout = 8000
             conn.readTimeout = 15000
             conn.instanceFollowRedirects = false
+            conn.useCaches = false
             if (conn.responseCode == 429) {
                 retryAfter[url.host] = System.currentTimeMillis() + conn.getHeaderFieldInt("Retry-After", 60).coerceIn(1, 3600) * 1000L
                 throw Busy()
             }
+            if (url.host == "pixabay.com" && conn.responseCode in listOf(400, 401, 403)) throw Pixabay.KeyRejected()
             check(conn.responseCode == 200 && conn.contentLength <= limit)
             return block(conn)
         } finally { conn.disconnect() }
     }
 
+    internal fun getJson(url: URL, limit: Int = 512 * 1024) = request(url, limit) { conn ->
+        JSONObject(String(conn.inputStream.use { readBounded(it, limit) }, Charsets.UTF_8))
+    }
+
     suspend fun query(params: String, limit: Int): JSONObject = apiLock.withLock {
-        val response = request(URL(API + params), limit) { conn ->
-            JSONObject(String(conn.inputStream.use { readBounded(it, limit) }, Charsets.UTF_8))
-        }
+        val response = getJson(URL(API + params), limit)
         if (response.has("error")) throw Busy()
         response
     }
@@ -119,9 +140,10 @@ internal object Commons {
     }
 
     private suspend fun resolve(scene: Scene): URL {
+        if (scene.provider != Provider.COMMONS) return externalUrl(scene.provider, scene.media, false)
         val page = query("&viprop=url%7Csize%7Cmime%7Cderivatives&viurlwidth=1920&pageids=${scene.id}", 128 * 1024)
             .getJSONObject("query").getJSONArray("pages").getJSONObject(0)
-        check(page.getInt("pageid") == scene.id)
+        check(page.getInt("pageid").toString() == scene.id)
         val info = page.getJSONArray("videoinfo").getJSONObject(0)
         val mime = info.getString("mime")
         val address = when (scene.kind) {
@@ -147,18 +169,22 @@ internal object Commons {
             checkNotNull(BitmapFactory.decodeStream(it))
         }
         val dir = File(ctx.cacheDir, "scene-covers").apply { mkdirs() }
-        val file = File(dir, scene.id.toString())
+        val file = File(dir, scene.id)
         val limit = if (scene.kind == MediaKind.GIF) 768 * 1024 else 384 * 1024
         val cached = file.isFile && file.length() in 1L..limit.toLong()
         val thumb = if (scene.kind == MediaKind.GIF) scene.thumbnail.replace("/330px-", "/120px-") else scene.thumbnail
-        val bytes = if (cached) file.readBytes() else request(mediaUrl(thumb), limit) { conn ->
+        val bytes = if (cached) file.readBytes() else request(externalUrl(scene.provider, thumb, true), limit) { conn ->
             conn.inputStream.use { readBounded(it, limit) }
         }
         currentCoroutineContext().ensureActive()
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-        if (opts.outWidth !in 1..640 || opts.outHeight !in 1..640) { file.delete(); error("Invalid cover") }
-        val cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: run { file.delete(); error("Invalid cover") }
+        val max = if (scene.provider == Provider.COMMONS) 640 else 1920
+        if (opts.outWidth !in 1..max || opts.outHeight !in 1..max) { file.delete(); error("Invalid cover") }
+        opts.inJustDecodeBounds = false
+        opts.inSampleSize = 1
+        while (maxOf(opts.outWidth, opts.outHeight) / opts.inSampleSize > 640) opts.inSampleSize *= 2
+        val cover = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: run { file.delete(); error("Invalid cover") }
         runCatching {
             if (!cached) {
                 file.writeBytes(bytes)
@@ -177,10 +203,23 @@ internal object Commons {
         check(opts.outMimeType == if (kind == MediaKind.GIF) "image/gif" else "image/jpeg")
     }
 
+    private fun normalizePhoto(temp: File, bounds: BitmapFactory.Options) {
+        check(bounds.outMimeType in listOf("image/png", "image/jpeg"))
+        check(Wallhaven.dimensions(bounds.outWidth, bounds.outHeight))
+        if (bounds.outWidth == 1920 && bounds.outMimeType == "image/jpeg") return
+        bounds.inJustDecodeBounds = false
+        bounds.inSampleSize = Wallhaven.sample(bounds.outWidth)
+        val decoded = checkNotNull(BitmapFactory.decodeFile(temp.path, bounds))
+        val photo = if (decoded.width > 1920) Bitmap.createScaledBitmap(decoded, 1920, 1080, true) else decoded
+        if (decoded !== photo) decoded.recycle()
+        try { temp.outputStream().use { check(photo.compress(Bitmap.CompressFormat.JPEG, 91, it)) } }
+        finally { photo.recycle() }
+    }
+
     /** Вызывается на IO. Незавершённые файлы не попадут в проигрыватель даже при выходе во время загрузки. */
     suspend fun file(ctx: Context, scene: Scene, progress: (Int) -> Unit): File = lock.withLock {
         val dir = File(ctx.cacheDir, "scenes").apply { mkdirs() }
-        val file = File(dir, scene.id.toString())
+        val file = File(dir, scene.id)
         val limit = scene.kind.maxBytes
         if (file.isFile && file.length() in 1L..limit.toLong()) {
             file.setLastModified(System.currentTimeMillis())
@@ -218,17 +257,21 @@ internal object Commons {
             if (scene.kind != MediaKind.VIDEO) {
                 val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(temp.path, opts)
-                checkImage(opts, scene.kind)
+                if (scene.provider == Provider.WALLHAVEN) normalizePhoto(temp, opts) else checkImage(opts, scene.kind)
             } else {
-                val header = ByteArray(4)
-                temp.inputStream().use { check(it.read(header) == 4) }
-                check(header.contentEquals(byteArrayOf(0x1a, 0x45, 0xdf.toByte(), 0xa3.toByte())))
+                java.io.DataInputStream(temp.inputStream()).use {
+                    if (scene.provider == Provider.PIXABAY) {
+                        check(it.readInt() in 16..temp.length().toInt() && it.readInt() == 0x66747970) // ftyp
+                    } else check(it.readInt() == 0x1a45dfa3) // WebM
+                }
             }
             check(temp.renameTo(file))
             val cfg = app.glidetv.GlideApp.graph(ctx).homeConfig
             val keep = setOf(scene.id, cfg.saverScene, cfg.wallpaperScene)
+            val slide = Landscapes.current(ctx)?.id
             var bytes = 0L
-            dir.listFiles().orEmpty().sortedWith(compareByDescending<File> { it.name.toIntOrNull() in keep }
+            dir.listFiles().orEmpty().sortedWith(compareByDescending<File> { it.name in keep }
+                .thenByDescending { it.name == slide }
                 .thenByDescending { it.lastModified() }).forEachIndexed { index, item ->
                 bytes += item.length()
                 if (index >= 6 || bytes > CACHE_LIMIT) item.delete()

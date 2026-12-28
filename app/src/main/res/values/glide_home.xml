@@ -15,7 +15,7 @@
     <string name="gh_need_turbo">To free up RAM on Android 14 or later, turn on Turbo in Glide TV.</string>
     <string name="gh_storage">Free storage</string>
     <string name="gh_wallpaper">Live wallpaper</string>
-    <string name="gh_photos_note">Full HD landscapes from Unsplash. New photos need internet. Up to 5 photos cached (10 MB).</string>
+    <string name="gh_photos_note">Wallhaven landscapes · Full HD, 16:9. New photos need internet. Choose a theme in Screen savers.</string>
     <string name="gh_next">Next photo</string>
     <string name="gh_rotate">Change photo</string>
     <string name="gh_motion">Photo motion</string>

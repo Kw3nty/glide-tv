@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Glide TV · Pixabay</title>
+<style>
+*{box-sizing:border-box}body{background:#0d1825;color:#f7faff;font:17px/1.45 system-ui,sans-serif;margin:0}
+main{max-width:440px;margin:8vh auto;padding:24px}h1{margin:.2em 0}strong,a{color:#72ead2}
+p{color:#c7d3e0}label{display:block}input,button{width:100%;border-radius:14px;border:1px solid #526574;padding:15px;font:inherit}
+input{color:white;background:#192938;margin:.5em 0 1em}button{font-weight:bold;background:#72ead2;color:#0d1825}
+button:disabled{opacity:.6}#status{color:#ffb697}small{color:#abbace}a{display:inline-block;margin-bottom:1.3em}
+</style></head><body><main><strong>Glide TV</strong><h1>Pixabay</h1>
+<section id="setup"><p id="help"></p>
+<a id="link" href="https://pixabay.com/api/docs/#api_search_videos" target="_blank" rel="noopener noreferrer"></a>
+<label for="key">Pixabay API key</label>
+<input id="key" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="120">
+<button id="send" type="button"></button><p id="status" role="alert"></p><small id="note"></small></section>
+<p id="sent" role="status"></p></main>
+<script>/*SJCL*/</script>
+<script>
+const el = id => document.getElementById(id);
+const ru = document.documentElement.lang === 'ru';
+const text = (en, r) => ru ? r : en;
+const secret = location.hash.slice(1);
+history.replaceState(null, '', location.pathname);
+el('help').textContent = text('Sign in to Pixabay, copy your API key and paste it below.', 'Войдите в Pixabay, скопируйте свой API-ключ и вставьте его ниже.');
+el('link').textContent = text('Get my key on Pixabay ↗', 'Открыть мой ключ на Pixabay ↗');
+el('send').textContent = text('Send to TV', 'Отправить на ТВ');
+el('note').textContent = text('Use only on a trusted home network. The form sends your encrypted key directly to the TV.', 'Используйте только в доверенной домашней сети. Форма отправит зашифрованный ключ прямо на ТВ.');
+const retry = text('Open a new QR code on your TV and scan it again.', 'Откройте новый QR-код на ТВ и отсканируйте его ещё раз.');
+if (secret.length !== 43) { el('send').disabled = true; el('status').textContent = retry; }
+el('send').onclick = async () => {
+  const key = el('key').value.trim();
+  if (!/^[A-Za-z0-9_-]{16,100}$/.test(key)) {
+    el('status').textContent = text('Paste the complete API key.', 'Вставьте API-ключ целиком.'); return;
+  }
+  el('send').disabled = true;
+  try {
+    const codec = sjcl.codec, iv = Array.from(crypto.getRandomValues(new Uint32Array(3)));
+    const aes = new sjcl.cipher.aes(codec.base64url.toBits(secret));
+    const encrypted = sjcl.mode.gcm.encrypt(aes, codec.utf8String.toBits(key), iv, [], 128);
+    const body = Uint8Array.from(atob(codec.base64.fromBits(iv.concat(encrypted))), c => c.charCodeAt(0));
+    const response = await fetch(location.pathname, {method:'POST', headers:{'Content-Type':'application/octet-stream'}, body});
+    if (!response.ok || (await response.text()) !== 'OK') throw Error();
+    el('key').value = ''; el('setup').hidden = true;
+    el('sent').textContent = text('Sent. Confirm on the TV to save the key.', 'Отправлено. Подтвердите сохранение ключа на телевизоре.');
+  } catch { el('status').textContent = retry; el('send').disabled = false; }
+};
+</script></body></html>

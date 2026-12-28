@@ -279,9 +279,9 @@ internal class GlidePanels(
         toggle(R.string.gh_motion, config::motion)
         item(s(R.string.nav_themes), R.drawable.ic_scene) { close(); ThemesActivity.open(host) }
         item(s(R.string.gh_live_video), value = {
-            s(if (config.videoWallpaper && config.wallpaperScene == 0) R.string.gh_on else R.string.gh_off)
+            s(if (config.videoWallpaper && config.wallpaperScene == null) R.string.gh_on else R.string.gh_off)
         }) {
-            if (config.videoWallpaper && config.wallpaperScene == 0) config.videoWallpaper = false else config.useWallpaper(null)
+            if (config.videoWallpaper && config.wallpaperScene == null) config.videoWallpaper = false else config.useWallpaper(null)
         }
         item(s(R.string.gh_peaks), R.drawable.ic_home) {
             config.videoWallpaper = false; config.rotationMinutes = 0; config.scene = 0; close()
@@ -303,7 +303,7 @@ internal class GlidePanels(
         toggle(R.string.gh_time, config::saverClock)
         item(s(R.string.nav_themes), R.drawable.ic_scene) { close(); ThemesActivity.open(host) }
         item(s(R.string.gh_slides), value = { if (!config.video) "✓" else "" }) { config.useSlides(); saver() }
-        val local = config.video && config.saverScene == 0
+        val local = config.video && config.saverScene == null
         item(s(R.string.gh_aurora), value = { if (local && config.videoUri.isEmpty()) "✓" else "" }) {
             releaseOldVideo(); config.useFile(""); saver()
         }

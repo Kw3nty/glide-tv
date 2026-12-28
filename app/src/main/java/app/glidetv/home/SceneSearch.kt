@@ -1,14 +1,18 @@
 package app.glidetv.home
 
+import android.content.Context
 import android.text.Html
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.io.File
 import kotlin.random.Random
 
 internal data class SceneCursor(val term: Int = 0, val offset: Int = 0)
@@ -84,16 +88,18 @@ internal object SceneSearch {
         if (artist.isBlank() && license != "Public domain") return null
         val title = plain(original.substringBeforeLast('.').replace('_', ' '), 100)
         if (title.isBlank()) return null
-        return Scene(id, group, kind, false, title, original, artist, license, terms, thumb)
+        return Scene(id.toString(), group, kind, false, title, original, artist, license, terms, thumb)
     }
 
-    private suspend fun fetch(group: String, kind: MediaKind?, cursor: SceneCursor): SceneMatches = withContext(Dispatchers.IO) {
+    suspend fun fetch(context: Context, group: String, kind: MediaKind, cursor: SceneCursor, pixabay: Boolean): SceneMatches = withContext(Dispatchers.IO) {
+        if (kind == MediaKind.PHOTO) return@withContext Wallhaven.search(group, cursor.offset + 1)
+        if (kind == MediaKind.VIDEO && pixabay) return@withContext Pixabay.search(File(context.cacheDir, "pixabay-api"),
+            group, cursor.offset + 1, PixabayKey.read(context) ?: throw Pixabay.KeyRejected())
         val terms = topics.getValue(group)
         val type = when (kind) {
-            MediaKind.PHOTO -> " filemime:image/jpeg"
+            MediaKind.PHOTO -> error("Photos use Wallhaven")
             MediaKind.GIF -> " filemime:image/gif"
             MediaKind.VIDEO -> " filetype:video"
-            null -> ""
         }
         val search = URLEncoder.encode("intitle:${terms[cursor.term]}$type", "UTF-8")
         val offset = if (cursor.offset > 0) "&gsroffset=${cursor.offset}&continue=gsroffset%7C%7C" else ""
@@ -106,50 +112,52 @@ internal object SceneSearch {
         val pages = response.optJSONObject("query")?.optJSONArray("pages") ?: JSONArray()
         val results = (0 until pages.length()).mapNotNull(pages::optJSONObject).sortedBy { it.optInt("index") }
             .mapNotNull { runCatching { candidate(group, it) }.getOrNull() }
-            .filter { kind == null || it.kind == kind }.distinctBy { it.id }
+            .filter { it.kind == kind }.distinctBy { it.id }
         SceneMatches(results, nextCursor(cursor, response.optJSONObject("continue")?.optInt("gsroffset") ?: 0, terms.size))
     }
 
     class Feed(private val random: Random = Random.Default) {
         val pages = mutableListOf<List<Scene>>()
         var index = 0
-        private var next: SceneCursor? = SceneCursor()
-        private val pending = mutableListOf<Scene>()
-        private val seen = mutableSetOf<Int>()
-        val canLoadMore get() = pending.isNotEmpty() || next != null
+        private class Queue {
+            var next: SceneCursor? = SceneCursor()
+            val pending = mutableListOf<Scene>()
+            val seen = mutableSetOf<String>()
+        }
+        private val queues = mutableMapOf<MediaKind, Queue>()
+        val canLoadMore get() = queues.isEmpty() || queues.values.any { it.pending.isNotEmpty() || it.next != null }
+        var partialError: Exception? = null
+            private set
 
         suspend fun load(group: String, kind: MediaKind?,
-                         query: suspend (String, MediaKind?, SceneCursor) -> SceneMatches = ::fetch) {
-            // Запрашиваем не больше трёх партий подряд, даже если много файлов не подошло для ТВ.
-            var error: Exception? = null
-            repeat(3) {
-                val at = next ?: return@repeat
-                if (pending.size >= 6 || error != null) return@repeat
+                         query: suspend (String, MediaKind, SceneCursor) -> SceneMatches) {
+            val kinds = kind?.let(::listOf) ?: listOf(MediaKind.PHOTO, MediaKind.VIDEO)
+            val sources = kinds.associateWith { queues.getOrPut(it) { Queue() } }
+            suspend fun fill(format: MediaKind, queue: Queue): Exception? {
                 try {
-                    val found = query(group, kind, at)
-                    next = found.next
-                    pending += found.scenes.filter { seen.add(it.id) }.shuffled(random)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    error = e
-                }
+                    repeat(3) {
+                        val at = queue.next ?: return null
+                        if (queue.pending.size >= 6 / kinds.size) return null
+                        val found = query(group, format, at)
+                        currentCoroutineContext().ensureActive()
+                        queue.next = found.next
+                        queue.pending += found.scenes.filter { it.kind == format && queue.seen.add(it.id) }.shuffled(random)
+                    }
+                    return null
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { return e }
             }
-            if (pending.isEmpty()) {
-                error?.let { throw it }
+            partialError = coroutineScope {
+                sources.map { (format, queue) -> async { fill(format, queue) } }.mapNotNull { it.await() }.firstOrNull()
+            }
+            val entries = mutableListOf<Scene>()
+            while (entries.size < 6 && sources.values.any { it.pending.isNotEmpty() }) {
+                for (queue in sources.values) if (entries.size < 6 && queue.pending.isNotEmpty()) entries += queue.pending.removeAt(0)
+            }
+            if (entries.isEmpty()) {
+                partialError?.let { throw it }
                 return
             }
-            if (error == null && kind == null && pages.isEmpty() && pending.none { it.kind == MediaKind.VIDEO }) {
-                try {
-                    val motion = query(group, MediaKind.VIDEO, SceneCursor())
-                    pending += motion.scenes.filter { seen.add(it.id) }.shuffled(random)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) { /* Photos are still available. */ }
-            }
-            // В смешанной выдаче сначала показываем по одному файлу каждого найденного формата.
-            val entries = (pending.distinctBy { it.kind } + pending).distinctBy { it.id }.take(6)
-            pending.removeAll(entries.toSet())
             pages.add(entries)
             index = pages.lastIndex
         }

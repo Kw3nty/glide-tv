@@ -21,11 +21,11 @@ class HomeFeedsTest {
         }
     }
 
-    @Test fun slideshowVisitsEveryPhotoOnceBeforeReturningToOfflineImage() {
-        val indices = generateSequence(0, Landscapes::next).take(Landscapes.count + 1).toList()
-        assertEquals((0..Landscapes.count).toList(), indices)
-        assertEquals(0, Landscapes.next(indices.last()))
-        assertEquals(0, Landscapes.next(9999))
+    @Test fun rotationLeavesLegacySlotsAndContinuesAcrossPages() {
+        assertEquals(21, Landscapes.next(0))
+        assertEquals(21, Landscapes.next(19))
+        assertEquals(101, Landscapes.next(100))
+        assertEquals(21, Landscapes.next(Int.MAX_VALUE))
     }
 
     @Test fun rotationCanBeStoppedAndHandlesClockChanges() {

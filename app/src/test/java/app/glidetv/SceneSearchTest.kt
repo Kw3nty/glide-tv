@@ -13,7 +13,7 @@ import kotlin.random.Random
 
 class SceneSearchTest {
     private fun sample(id: Int, kind: MediaKind = MediaKind.PHOTO) =
-        Scene(id, "space", kind, false, "Sample $id", "Sample $id", "Author", "CC BY 4.0", "")
+        Scene(id.toString(), "space", kind, false, "Sample $id", "Sample $id", "Author", "CC BY 4.0", "")
 
     @Test fun tvMediaStaysWithinFormatLimits() {
         assertTrue(SceneSearch.suitable(MediaKind.PHOTO, 1920, 1080, 0, 0.0))
@@ -48,7 +48,7 @@ class SceneSearchTest {
         assertEquals(6, feed.pages.single().size)
         feed.load("space", MediaKind.PHOTO, loader)
         assertEquals(listOf(SceneCursor(), SceneCursor(0, 20)), cursors)
-        assertEquals((1..12).toSet(), feed.pages.flatten().map { it.id }.toSet())
+        assertEquals((1..12).toSet(), feed.pages.flatten().map { it.id.toInt() }.toSet())
         assertEquals(12, feed.pages.flatten().size)
         assertFalse(feed.canLoadMore)
     }
@@ -56,7 +56,7 @@ class SceneSearchTest {
     @Test fun mixedPageAddsAVideoWhenAvailable() = runBlocking {
         val feed = SceneSearch.Feed(Random(42))
         feed.load("space", null) { _, kind, _ ->
-            if (kind == null) SceneMatches((1..8).map(::sample), null)
+            if (kind == MediaKind.PHOTO) SceneMatches((1..8).map(::sample), null)
             else SceneMatches(listOf(sample(30, MediaKind.VIDEO)), null)
         }
         assertEquals(setOf(MediaKind.VIDEO, MediaKind.PHOTO), feed.pages.single().map { it.kind }.toSet())
@@ -75,7 +75,7 @@ class SceneSearchTest {
             assertEquals(SceneCursor(0, 20), cursor)
             SceneMatches(listOf(sample(10)), null)
         }
-        assertEquals(listOf(10), feed.pages.last().map { it.id })
+        assertEquals(listOf("10"), feed.pages.last().map { it.id })
     }
 
     @Test fun cancellationDoesNotCreateAPageOrSkipTheQuery() = runBlocking {

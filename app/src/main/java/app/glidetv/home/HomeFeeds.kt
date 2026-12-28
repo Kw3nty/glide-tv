@@ -5,6 +5,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import app.glidetv.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -41,9 +46,9 @@ internal fun readBounded(stream: InputStream, limit: Int): ByteArray {
     }
 }
 
-/** Только проверенные пейзажи: случайная выдача фотосервиса для семейного экрана не подходит. */
+/** Индексы 1–20 позволяют показать уже загруженный фон версии 0.4.0 до следующей смены. */
 object Landscapes {
-    private val photos = listOf(
+    private val legacy = listOf(
         "1519681393784-d120267933ba", "1501785888041-af3ef285b470", "1511300636408-a63a89df3482",
         "1470252649378-9c29740c9fa8", "1501854140801-50d01698950b", "1470770841072-f978cf4d019e",
         "1465101162946-4377e57745c3", "1518837695005-2083093ee35b", "1500534314209-a25ddb2bd429",
@@ -52,11 +57,11 @@ object Landscapes {
         "1469474968028-56623f02e42e", "1470770903676-69b98201ea1c", "1454496522488-7a8e488e8606",
         "1500530855697-b586d89ba3ee", "1510312305653-8ed496efae75",
     )
-    private const val MAX_BYTES = 2 * 1024 * 1024
-    const val CACHE_COUNT = 5
-    val count get() = photos.size
+    private val lock = Mutex()
+    private fun state(ctx: Context) = ctx.getSharedPreferences("wallhaven_slides", Context.MODE_PRIVATE)
+    internal fun current(ctx: Context): Scene? = state(ctx).let { Scene.decode(it.getString("scene", null), it.getString("id", null)) }
 
-    fun next(index: Int): Int = if (index in 0 until count) index + 1 else 0
+    fun next(index: Int): Int = if (index in 21 until Int.MAX_VALUE) index + 1 else 21
 
     fun due(now: Long, last: Long, minutes: Int): Boolean = minutes > 0 && last > 0 &&
         (now < last || now - last >= minutes * 60_000L)
@@ -70,38 +75,32 @@ object Landscapes {
     fun local(ctx: Context): Bitmap = BitmapFactory.decodeResource(ctx.resources, R.drawable.peaks, options(ctx))
 
     fun cached(ctx: Context, index: Int): Bitmap? {
-        val id = photos.getOrNull(index - 1) ?: return null
-        return if (File(ctx.cacheDir, "landscapes/$id.jpg").exists()) load(ctx, index) else null
+        val file = if (index in 1..legacy.size) File(ctx.cacheDir, "landscapes/${legacy[index - 1]}.jpg")
+            else if (index > legacy.size) File(ctx.cacheDir, "scenes/${current(ctx)?.id ?: return null}") else return null
+        return if (file.isFile) BitmapFactory.decodeFile(file.path, options(ctx)) else null
     }
 
-    @Synchronized
-    fun load(ctx: Context, index: Int): Bitmap? {
-        val id = photos.getOrNull(index - 1) ?: return null
-        return try {
-            val dir = File(ctx.cacheDir, "landscapes").apply { mkdirs() }
-            val file = File(dir, "$id.jpg")
-            val bytes = if (file.isFile && file.length() in 1..MAX_BYTES.toLong()) file.readBytes() else
-                fetch("https://images.unsplash.com/photo-$id?w=1920&h=1080&fit=crop&q=82&fm=jpg", MAX_BYTES)
-            val opts = options(ctx).apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            check(opts.outWidth in 1..1920 && opts.outHeight in 1..1080)
-            opts.inJustDecodeBounds = false
-            val bitmap = checkNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts))
-            runCatching {
-                if (!file.exists()) {
-                    dir.listFiles().orEmpty().filter { it.extension == "jpg" }
-                        .sortedByDescending { it.lastModified() }.drop(CACHE_COUNT - 1).forEach { it.delete() }
-                    val tmp = File(dir, "incoming")
-                    tmp.writeBytes(bytes)
-                    if (!tmp.renameTo(file)) tmp.delete()
-                }
-                file.setLastModified(System.currentTimeMillis())
+    suspend fun load(ctx: Context, index: Int, saver: Boolean): Bitmap? = lock.withLock {
+        val prefs = state(ctx)
+        try {
+            val saved = if (!saver && prefs.getInt("index", -1) == index) current(ctx) else null
+            val scene = saved ?: run {
+                val page = prefs.getInt("page", 1)
+                val result = Wallhaven.search("slides", page)
+                val offset = prefs.getInt("offset", 0)
+                val item = result.scenes.getOrNull(offset)
+                val advance = offset + 1 >= result.scenes.size
+                prefs.edit().putInt("page", if (advance) result.next?.offset?.plus(1) ?: 1 else page)
+                    .putInt("offset", if (advance) 0 else offset + 1).apply()
+                item ?: return@withLock null
             }
+            val file = Commons.file(ctx, scene) {}
+            currentCoroutineContext().ensureActive()
+            val bitmap = checkNotNull(BitmapFactory.decodeFile(file.path, options(ctx)))
+            if (!saver) prefs.edit().putInt("index", index).putString("id", scene.id).putString("scene", scene.encode()).apply()
             bitmap
-        } catch (_: Exception) {
-            File(ctx.cacheDir, "landscapes/$id.jpg").delete()
-            null
-        }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { null }
     }
 }
 

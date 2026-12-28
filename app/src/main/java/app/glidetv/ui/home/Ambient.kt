@@ -59,7 +59,7 @@ internal class PhotoWall(context: Context, private val config: HomeConfig, priva
         if (current != null) move()
         job = scope.launch {
             val now = System.currentTimeMillis()
-            var index = config.scene.coerceIn(0, Landscapes.count)
+            var index = config.scene.coerceAtLeast(0)
             val auto = Landscapes.due(now, config.sceneTime, config.rotationMinutes)
             if (advance || (!saver && auto)) index = Landscapes.next(index)
             if (current == null) {
@@ -75,7 +75,7 @@ internal class PhotoWall(context: Context, private val config: HomeConfig, priva
             while (isActive) {
                 if (index != shown) {
                     val image = withContext(Dispatchers.IO) {
-                        if (index == 0) Landscapes.local(context) else Landscapes.load(context, index)
+                        if (index == 0) Landscapes.local(context) else Landscapes.load(context, index, saver)
                     }
                     if (image != null) {
                         display(image, index)
@@ -150,10 +150,10 @@ internal class GlideSaver(context: Context, private val wallpaper: Boolean = fal
         super.onAttachedToWindow()
         setBackgroundColor(Color.BLACK)
         val jobs = MainScope().also { scope = it }
-        val id = preview?.id ?: if (wallpaper && config.wallpaperScene > 0) config.wallpaperScene else config.saverScene
+        val id = preview?.id ?: config.wallpaperScene?.takeIf { wallpaper } ?: config.saverScene
         when {
-            id > 0 -> load(jobs, id)
-            config.video && config.customGif -> load(jobs, 0)
+            id != null -> load(jobs, id)
+            config.video && config.customGif -> load(jobs, null)
             wallpaper || config.video -> startVideo()
             else -> photos()
         }
@@ -177,10 +177,10 @@ internal class GlideSaver(context: Context, private val wallpaper: Boolean = fal
         }
     }
 
-    private fun load(jobs: CoroutineScope, id: Int) {
+    private fun load(jobs: CoroutineScope, id: String?) {
         jobs.launch {
             try {
-                val scene = if (id == 0) null else preview ?: withContext(Dispatchers.IO) {
+                val scene = if (id == null) null else preview ?: withContext(Dispatchers.IO) {
                     config.savedScenes().firstOrNull { it.id == id } ?: Scene.catalog(context).first { it.id == id }
                 }
                 val file = scene?.let {
@@ -222,7 +222,7 @@ internal class GlideSaver(context: Context, private val wallpaper: Boolean = fal
             } catch (_: Commons.Busy) {
                 fallback(R.string.theme_busy)
             } catch (_: Exception) {
-                fallback(if (id == 0) R.string.gh_gif_error else R.string.theme_failed)
+                fallback(if (id == null) R.string.gh_gif_error else R.string.theme_failed)
             }
         }
     }
