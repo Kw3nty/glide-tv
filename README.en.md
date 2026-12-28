@@ -17,11 +17,11 @@ Built for the remote. Glide Home and in-app updates come in a single APK.
 
 </div>
 
-## What's new in 0.4.0
+## What's new in 0.5.0
 
-> **Test build after 0.4.0:** photos and rotating landscapes now come from Wallhaven. Choose Wikimedia Commons or Pixabay for video. The published 0.4.0 APK predates these changes.
-
-**Glide Home** adds a favorites dock, playback shortcuts, and live wallpapers. **Screen savers** searches Wikimedia Commons by theme, with filters for photos, videos, and GIFs. The redesigned **Home** shows memory and storage and gives you quick access to the gallery and eight launcher layouts.
+- **Still wallpapers** and rotating landscapes now come from Wallhaven. No key is required.
+- **Video search** for Glide Home wallpapers and screen savers now lets you choose between Wikimedia Commons (the default) and Pixabay. GIFs have a separate filter.
+- **[Connect Pixabay](#connect-pixabay)** by scanning a one-time QR code with your phone or entering your personal API key with the remote. Confirm on the TV to save the key.
 
 | Dashboard | TV home screen layouts |
 |:---:|:---:|
@@ -30,7 +30,7 @@ Built for the remote. Glide Home and in-app updates come in a single APK.
 ## Install
 
 1. Download **`glide-tv-vX.Y.Z-release.apk`** from the [latest release](https://github.com/Kw3nty/glide-tv/releases/latest). `SHA256SUMS.txt` is included for manual verification.
-2. Open the APK with a file manager on your TV and allow installation when prompted. From a computer, you can use `adb install -r glide-tv-v0.4.0-release.apk`.
+2. Open the APK with a file manager on your TV and allow installation when prompted. From a computer, you can use `adb install -r glide-tv-v0.5.0-release.apk`.
 3. Open **Home screen → Glide Home → Preview**. You can customize the layout while keeping your TV's existing Home button behavior. Preview works without Turbo.
 
 **Updates:** in the official build, go to **Settings → Check for updates → Download and install**. Glide TV compares the APK's signing certificate with the installed app and checks SHA-256 when GitHub provides it. Confirm the update in the Android installer. Your selected layout stays in place. The debug build (`app.glidetv.debug`) installs alongside the official app (`app.glidetv`) and stores its own settings.
@@ -62,7 +62,7 @@ On Android TV 8+, grant access to TV listings. Glide TV reads playback progress 
 ### Wallpaper and weather
 
 - A mountain photo, six solid and gradient backgrounds, and a Northern Lights video work offline. Glide Home loads Wallhaven landscapes one at a time, every 15 minutes by default. Use **Live wallpaper → Next photo** to change the image manually.
-- Pick a city from the top toolbar. City search sends the name to Open-Meteo's geocoding service, which uses GeoNames data. Forecasts use the selected city's coordinates. No device location permission is needed. Weather refreshes every 30 minutes. An ≈ marks cached data up to six hours old when the connection drops.
+- Pick a city from the top toolbar. The widget shows its name alongside the temperature and current conditions. City search sends the name to Open-Meteo's geocoding service, which uses GeoNames data. Forecasts use the selected city's coordinates. No device location permission is needed. Weather refreshes every 30 minutes. An ≈ marks cached data up to six hours old when the connection drops.
 
 ## Screen savers
 
